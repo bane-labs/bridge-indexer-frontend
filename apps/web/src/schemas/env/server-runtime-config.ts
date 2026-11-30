@@ -134,6 +134,17 @@ export const ServerEnvSchema = {
   // ============================================================================
 
   /**
+   * Replace the indexer dashboard and bridge detail pages with a maintenance notice.
+   * Read once when the server process starts, per deployment; only "true" enables it.
+   * Changing it needs a restart, not a rebuild.
+   * @default 'false'
+   */
+  INDEXER_MAINTENANCE: z
+    .string()
+    .transform((val) => val === "true")
+    .optional(),
+
+  /**
    * Enable new dashboard feature.
    * @default 'false'
    */
