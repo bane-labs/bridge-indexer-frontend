@@ -57,6 +57,9 @@ export const serverEnv = {
   get LOG_LEVEL() {
     return (process.env.LOG_LEVEL || "info") as "debug" | "info" | "warn" | "error";
   },
+  get INDEXER_MAINTENANCE() {
+    return process.env.INDEXER_MAINTENANCE === "true";
+  },
   get API_BASE_URL() {
     return process.env.API_BASE_URL;
   },

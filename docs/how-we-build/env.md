@@ -203,6 +203,33 @@ Environment validation runs automatically in CI:
 - Secrets (`secrets.*`): Server-only sensitive values
 - Variables (`vars.*`): Public configuration values
 
+## Indexer Maintenance Mode
+
+`INDEXER_MAINTENANCE` is a server-only runtime setting for each frontend deployment. When it is
+`true`, the dashboard (`/`) and the bridge pages (`/bridges/...`) show an "Indexer maintenance"
+notice instead of their views. The views never mount, so no indexer request or poll starts. Any
+other value, or no value, means normal mode.
+
+The server reads it once when its process starts. Both pages render per request (`force-dynamic`),
+and the Dockerfile passes no build argument for it, so the build never captures it. One image
+therefore serves either mode, and production and staging can use different values with the same
+code. Changing it requires a restart, not a rebuild.
+
+### Coolify
+
+Set it separately on each frontend application (production, staging):
+
+1. Open the application, then **Environment Variables**.
+2. Add `INDEXER_MAINTENANCE` with value `true` (maintenance) or `false` (normal). It is a runtime
+   variable: **Build Variable** (Available at Buildtime) is not needed and has no effect.
+3. Apply it by restarting the container. A rebuild is not needed, because the value is not part of
+   the image. If **Restart** does not pick up the change in your Coolify version, use **Redeploy**.
+   Coolify may rebuild then, which is harmless.
+4. Check: `curl -s https://<frontend-host>/ | grep -q "Indexer maintenance" && echo on || echo off`.
+
+To leave maintenance, set the value to `false` (or delete the variable) and restart again. Pages
+opened before the switch keep their previous mode until reloaded.
+
 ## Troubleshooting
 
 | Problem              | Solution                                           |

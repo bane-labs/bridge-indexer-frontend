@@ -58,6 +58,131 @@ export interface paths {
     patch: operations["updateUser"];
     trace?: never;
   };
+  "/operations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List bridge operations
+     * @description Returns bridge operations with optional filtering by type, direction, status, and pagination.
+     *     Each operation keeps every legacy field and adds the lifecycle projection: settlementStatus,
+     *     settledAt, settlement_tx_hash, executionStatus, execution_tx_hash, message and lifecycle.
+     *     A projection field is present only when verified evidence or proven coverage establishes it;
+     *     absent means unknown (listed in lifecycle.unknown). executionStatus is null when execution
+     *     does not apply (store and result messages).
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Filter by bridge type */
+          bridge_type?: "native" | "token" | "message";
+          /** @description Filter by direction */
+          direction?: "deposit" | "withdrawal";
+          /** @description Filter by status */
+          status?: "pending" | "completed" | "stuck";
+          /** @description Page size (default: 50) */
+          limit?: number;
+          /** @description Page offset (default: 0) */
+          offset?: number;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["internal_api.OperationsResponse"];
+          };
+        };
+        /** @description Internal Server Error */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["internal_api.ErrorResponse"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/operations/{nonce}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get operations by nonce
+     * @description Returns all bridge operations matching the given nonce across all bridge types, directions and token pairs,
+     *     each with the lifecycle projection described for GET /operations.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description Operation nonce */
+          nonce: number;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["internal_api.Operation"][];
+          };
+        };
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["internal_api.ErrorResponse"];
+          };
+        };
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["internal_api.ErrorResponse"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -132,6 +257,165 @@ export interface components {
           [key: string]: string[];
         };
       };
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_datastore.DestinationCoverage": {
+      chain?: string;
+      /**
+       * @description Part of the recovered interval was located through the N3 event filter
+       *     plugin's index rather than scanned (docs: N3 event filter plugin).
+       */
+      index_trusted?: boolean;
+      proven?: boolean;
+      proven_through?: number;
+      reason?: string;
+    };
+    /** @enum {string} */
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType":
+      | "native"
+      | "token"
+      | "message";
+    /** @enum {string} */
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.Direction":
+      | "deposit"
+      | "withdrawal";
+    /** @enum {string} */
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationStatus":
+      | "pending"
+      | "completed"
+      | "stuck";
+    "internal_api.ErrorResponse": {
+      error?: string;
+    };
+    "internal_api.Evidence": {
+      block_hash?: string;
+      block_height?: number;
+      chain?: string;
+      contract?: string;
+      implementation?: string;
+      /** @description event, notification, call */
+      kind?: string;
+      /** @description block time */
+      observed_at?: string;
+      payload?: Record<string, unknown>;
+      /** @description log index, notification index or call path */
+      position?: string;
+      tx_hash?: string;
+    };
+    "internal_api.LifecycleInfo": {
+      /** @description Later successful claim, or null. */
+      claim?: components["schemas"]["internal_api.Evidence"] | null;
+      /** @description Claimable outcome of the arrival, or null. */
+      claimable?: components["schemas"]["internal_api.Evidence"] | null;
+      /**
+       * @description Destination-chain coverage: negative conclusions are published only
+       *     when proven.
+       */
+      coverage?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_datastore.DestinationCoverage"];
+      /** @description Distribution in the relay transaction, or null. */
+      distribution?: components["schemas"]["internal_api.Evidence"] | null;
+      /** @description Committed message execution with its result, or null. */
+      execution?: components["schemas"]["internal_api.Evidence"] | null;
+      /** @description Destination arrival (relay) observation, or null. */
+      settlement?: components["schemas"]["internal_api.Evidence"] | null;
+      /** @description Projection fields that are absent because they are unknown. */
+      unknown?: string[];
+    };
+    "internal_api.MessageInfo": {
+      /** @description Decoded metadata. */
+      metadata?: components["schemas"]["internal_api.MessageMetadata"];
+      /** @description Raw encoded metadata, hex with 0x prefix (ABI on Neo X, StdLib-serialized on N3). */
+      metadata_hex?: string;
+      /**
+       * @description Where the type and metadata were read: the source MessageSend
+       *     ("source") or the destination Store event ("destination_store").
+       */
+      metadata_source?: string;
+      /**
+       * @description The source MessageSend event raw_hex was read from (payload omitted).
+       *     Present with raw_hex.
+       */
+      raw_evidence?: components["schemas"]["internal_api.Evidence"];
+      /**
+       * @description The raw message bytes (the MessageSend message argument, not its
+       *     metadata or any execution result), hex with 0x prefix. "0x" is an
+       *     observed empty message. Absent: unknown (not indexed yet).
+       */
+      raw_hex?: string;
+      /**
+       * @description "execute", "store" or "return". Absent: unknown.
+       * @enum {string}
+       */
+      type?: "execute" | "store" | "return";
+    };
+    "internal_api.MessageMetadata": {
+      /** @description Result messages: the nonce of the message the result belongs to. */
+      related_message_nonce?: string;
+      /** @description Neo X address or N3 script hash (LE); only from source MessageSend metadata */
+      sender?: string;
+      /** @description Executable messages: whether the execution result is sent back. */
+      store_result?: boolean;
+      /** @description seconds, as set by the sender's chain */
+      timestamp?: number;
+    };
+    "internal_api.Operation": {
+      /**
+       * @description AMBMessageType is set for NeoX MessageSend events (executable | store_only | result).
+       *     Omitted when unknown or for non-message operations.
+       */
+      amb_message_type?: string;
+      /** @description string to avoid big.Int JSON issues */
+      amount?: string;
+      bridge_type?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"];
+      /** @description destination event time */
+      completion_timestamp?: string;
+      dest_block_height?: number;
+      /** @description destination chain token; nil for native bridge */
+      dest_token_contract?: string;
+      dest_tx_hash?: string;
+      /** @description "neo_n3" or "neo_x" */
+      destination_chain?: string;
+      direction?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"];
+      /**
+       * @description "executed", "not_executed", or null for store/result messages. Absent: unknown.
+       * @enum {string|null}
+       */
+      executionStatus?: "executed" | "not_executed" | null;
+      /** @description Distribution, claim or message execution transaction; null unless executed. */
+      execution_tx_hash?: string | null;
+      from_address?: string;
+      /** @description Evidence behind the projection. */
+      lifecycle?: components["schemas"]["internal_api.LifecycleInfo"];
+      /** @description Present for message operations. */
+      message?: components["schemas"]["internal_api.MessageInfo"];
+      nonce?: number;
+      /** @description deposit/withdrawal root hash from event */
+      root?: string;
+      /**
+       * Format: date-time
+       * @description Block time of the original destination arrival; null when not_settled.
+       */
+      settledAt?: string | null;
+      /**
+       * @description "settled" or "not_settled". Absent: unknown.
+       * @enum {string}
+       */
+      settlementStatus?: "settled" | "not_settled";
+      /** @description Original destination arrival (relay) transaction; null when not_settled. */
+      settlement_tx_hash?: string | null;
+      source_block_height?: number;
+      /** @description "neo_n3" or "neo_x" */
+      source_chain?: string;
+      source_tx_hash?: string;
+      status?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.OperationStatus"];
+      /** @description source event time */
+      timestamp?: string;
+      to_address?: string;
+      /** @description source chain token; nil for native bridge */
+      token_contract?: string;
+    };
+    "internal_api.OperationsResponse": {
+      operations?: components["schemas"]["internal_api.Operation"][];
+      total?: number;
     };
   };
   responses: {

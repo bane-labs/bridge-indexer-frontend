@@ -20,8 +20,14 @@ import {
   detailOperation,
   otherPairOperation,
 } from "@/test/fixtures/bridge-health";
+import {
+  legacyCompletedWithoutEvidence,
+  recordedRawMessageNeoX,
+  recordedTokenClaim,
+} from "@/test/fixtures/operation-lifecycle";
 
 import type { BridgeDirectionSlug } from "../lib/bridge-slugs";
+import type { BackendBridgeOperation, BackendOperationLifecycle } from "../types/backend-api";
 
 import { useBridgeHistory } from "../hooks/use-bridge-history";
 import { BridgeDashboardClient } from "./bridge-dashboard-client";
@@ -66,7 +72,7 @@ test("shows startup health with zero sync instances", async () => {
 test("shows the current backend verdict with zero sync instances", async () => {
   server.use(rest.get("*/health", (_req, res, ctx) => res(ctx.json(legacyBridgeHealth))));
   renderWithProviders(<BridgeDashboardClient />);
-  expect(await screen.findByText("Healthy")).toBeInTheDocument();
+  expect(await screen.findByText("All directions unpaused")).toBeInTheDocument();
 });
 
 test("shows a health request failure with zero sync instances", async () => {
@@ -97,12 +103,113 @@ test("detail cards render backend state when history is empty and indexer state 
   expect(screen.getByLabelText("Indexer: Unknown")).toBeInTheDocument();
   expect(screen.getByText("Block Unavailable")).toBeInTheDocument();
   expect(screen.getByText("Observed Unavailable")).toBeInTheDocument();
-  expect(screen.getByText("requested")).toBeInTheDocument();
-  expect(screen.getByText("relayed")).toBeInTheDocument();
+  expect(screen.getByText("source")).toBeInTheDocument();
+  expect(screen.getByText("destination")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Observed bridge state" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Configuration" })).toBeInTheDocument();
+  expect(screen.getByText(/contract configuration is unavailable/i)).toBeInTheDocument();
   expect(screen.getByLabelText("Operation: Pending")).toBeInTheDocument();
   expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+  expect(screen.getByRole("button", { name: "Copy source state root" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Copy destination state root" })
+  ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Operation: Delayed")).not.toBeInTheDocument();
 });
+
+test("legacy token URLs display a unique backend token pair", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync, reverseDetailSync])))
+  );
+  renderWithProviders(<DetailRequest slug="token-ndmeme" />);
+  const pair = await screen.findByRole("region", { name: "Token pair identity" });
+  expect(within(pair).getByText("aaa")).toBeInTheDocument();
+  expect(within(pair).getByText("bbb")).toBeInTheDocument();
+  expect(within(pair).queryByText(/identity unavailable/i)).not.toBeInTheDocument();
+});
+
+test("legacy token URLs do not choose between multiple or incomplete backend pairs", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync, otherPairSync])))
+  );
+  const { unmount } = renderWithProviders(<DetailRequest slug="token-ndmeme" />);
+  expect(await screen.findByText(/exact token-pair identity unavailable/i)).toBeInTheDocument();
+  unmount();
+
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) =>
+      res(ctx.json([{ ...detailSync, dst_token: undefined }]))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-ndmeme" />);
+  expect(await screen.findByText(/exact token-pair identity unavailable/i)).toBeInTheDocument();
+});
+
+test("legacy token URLs reject an observed history pair conflicting with sync state", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(ctx.json({ operations: [otherPairOperation], total: 1 }))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-ndmeme" />);
+  expect(await screen.findByText(/exact token-pair identity unavailable/i)).toBeInTheDocument();
+});
+
+test("sync request failure does not hide operation history or token pair identity", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.status(503))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(ctx.json({ operations: [detailOperation], total: 1 }))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  expect(
+    await screen.findByText("Could not load directional bridge state.", {}, { timeout: 10000 })
+  ).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Token pair identity" })).toBeInTheDocument();
+  expect(screen.getByRole("table")).toBeInTheDocument();
+});
+
+test("operation history request failure leaves observed state visible", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) => res(ctx.status(503)))
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  expect(
+    await screen.findByText("Could not load operation history.", {}, { timeout: 10000 })
+  ).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Observed bridge state" })).toBeInTheDocument();
+  expect(screen.getByText("42")).toBeInTheDocument();
+});
+
+test.each(["native", "message"] as const)(
+  "%s bridge shows its own directional observations without token contracts",
+  async (bridgeFamily) => {
+    server.use(
+      rest.get("*/sync/instances", (_req, res, ctx) =>
+        res(
+          ctx.json([
+            {
+              ...detailSync,
+              bridge_type: bridgeFamily,
+              src_token: undefined,
+              dst_token: undefined,
+            },
+          ])
+        )
+      )
+    );
+    renderWithProviders(<DetailRequest slug={bridgeFamily} />);
+    expect(
+      await screen.findByRole("heading", { name: "Observed bridge state" })
+    ).toBeInTheDocument();
+    expect(await screen.findByText("42")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Token pair identity" })).not.toBeInTheDocument();
+    expect(screen.getByText(/contract configuration is unavailable/i)).toBeInTheDocument();
+  }
+);
 
 test("the delayed filter includes the root mismatch counted in the summary", async () => {
   server.use(
@@ -134,7 +241,9 @@ test("health remains visible when sync fails", async () => {
     rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.status(503)))
   );
   renderWithProviders(<BridgeDashboardClient />);
-  expect(await screen.findByText("Healthy", {}, { timeout: 10000 })).toBeInTheDocument();
+  expect(
+    await screen.findByText("All directions unpaused", {}, { timeout: 10000 })
+  ).toBeInTheDocument();
   expect(screen.getByText(/could not load bridge sync state/i)).toBeInTheDocument();
 });
 
@@ -209,9 +318,13 @@ test("directional details keep the requested direction and optional liveness", a
   );
   renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" direction="x-to-n3" />);
   expect((await screen.findAllByText("77")).length).toBeGreaterThan(0);
-  expect(screen.queryByText("42")).not.toBeInTheDocument();
-  expect(await screen.findByText("Indexer liveness")).toBeInTheDocument();
-  expect(screen.getAllByText("Indexed block:").length).toBe(2);
+  expect(screen.getByText("42")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "View operation 77 details" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "View operation 42 details" })
+  ).not.toBeInTheDocument();
+  expect(await screen.findAllByText("Indexer liveness")).toHaveLength(2);
+  expect(screen.getAllByText("Indexed block:").length).toBe(4);
 });
 
 test("merged history retains pagination", async () => {
@@ -228,7 +341,7 @@ test("merged history retains pagination", async () => {
   expect(within(table).getAllByRole("row")).toHaveLength(2);
 });
 
-test("merged history retains main's completed claim presentation", async () => {
+test("a reported stuck operation retains its claim link without asserting settlement", async () => {
   server.use(
     rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
     rest.get("*/operations", (_req, res, ctx) =>
@@ -237,7 +350,7 @@ test("merged history retains main's completed claim presentation", async () => {
   );
   renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
   const table = await screen.findByRole("table");
-  expect(within(table).getByText("Completed")).toBeInTheDocument();
+  expect(within(table).getByText("Stuck (reported)")).toBeInTheDocument();
   const claim = within(table).getByRole("link", { name: /Transaction 0x11111111/ });
   expect(claim.getAttribute("href")).toContain(claimedDetailOperation.claim_tx_hash);
 });
@@ -270,3 +383,113 @@ test("dashboard labels the latest bridge observation independently of polling", 
   expect(observation.getAttribute("title")).toBe(detailSync.src_observed_at);
   expect(screen.queryByText(/^Refreshed /)).not.toBeInTheDocument();
 });
+
+/** The lifecycle projection of a recorded response, applied to a fixture's identity. */
+function withLifecycle(
+  op: BackendBridgeOperation,
+  from: BackendOperationLifecycle
+): BackendBridgeOperation {
+  const { settlementStatus, settledAt, settlement_tx_hash, executionStatus, execution_tx_hash } =
+    from;
+  return {
+    ...op,
+    lifecycle: from.lifecycle,
+    ...(settlementStatus && { settlementStatus, settledAt, settlement_tx_hash }),
+    ...(executionStatus !== undefined && { executionStatus, execution_tx_hash }),
+  };
+}
+
+test("lifecycle responses separate relay from outcome and keep unknowns unknown", async () => {
+  const claimed = withLifecycle({ ...detailOperation, status: "stuck" }, recordedTokenClaim);
+  const unknown = withLifecycle(
+    { ...detailOperation, nonce: 41, status: "completed", dest_tx_hash: "0xlegacy-dest" },
+    legacyCompletedWithoutEvidence
+  );
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(ctx.json({ operations: [claimed, unknown], total: 2 }))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const table = await screen.findByRole("table");
+  expect(within(table).getByRole("columnheader", { name: "Relayed Tx" })).toBeInTheDocument();
+  expect(within(table).queryByRole("columnheader", { name: "Backend Status" })).toBeNull();
+  const [, claimedRow, unknownRow] = within(table).getAllByRole("row");
+  expect(within(claimedRow!).getByText("Completed")).toBeInTheDocument();
+  expect(within(claimedRow!).getByText("Claimed")).toBeInTheDocument();
+  expect(within(claimedRow!).queryByText(/stuck/i)).toBeNull();
+  expect(within(unknownRow!).getAllByText("Unknown")).toHaveLength(5);
+  expect(within(unknownRow!).queryByText(/completed/i)).toBeNull();
+  expect(within(unknownRow!).queryByRole("link", { name: /0xlegacy/ })).toBeNull();
+});
+
+test("legacy responses keep the reported legacy presentation", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(ctx.json({ operations: [{ ...detailOperation, status: "completed" }], total: 1 }))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const table = await screen.findByRole("table");
+  expect(within(table).getByText("Completed (reported)")).toBeInTheDocument();
+  expect(within(table).queryByRole("columnheader", { name: "Relay" })).toBeNull();
+});
+
+test("lifecycle history keeps pagination and the exact token pair", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(
+        ctx.json({
+          operations: [...paginatedDetailOperations, otherPairOperation].map((op) =>
+            withLifecycle(op, recordedTokenClaim)
+          ),
+          total: 12,
+        })
+      )
+    )
+  );
+  const { user } = renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const table = await screen.findByRole("table");
+  expect(within(table).getAllByRole("row")).toHaveLength(11);
+  expect(within(table).getByRole("columnheader", { name: "Outcome Tx" })).toBeInTheDocument();
+  await user.click(screen.getByLabelText("Go to next page"));
+  expect(within(table).getAllByRole("row")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "View operation 999 details" })).toBeNull();
+});
+
+test.each([
+  ["a raw-message backend", recordedRawMessageNeoX, "0x48656c6c6f2066726f6d204e656f58"],
+  [
+    "a legacy backend",
+    // Production message record shape (legacy backend, no lifecycle projection).
+    {
+      bridge_type: "message",
+      direction: "withdrawal",
+      nonce: 1,
+      source_chain: "neo_x",
+      destination_chain: "neo_n3",
+      source_block_height: 4993835,
+      source_tx_hash: "0xe2b790cbcd3ae1f7c793f8926a40480161e7be324c3085b0e4a624ba5028e5e5",
+      from_address: "unknown",
+      to_address: "",
+      timestamp: "2025-12-10T10:21:28Z",
+      status: "completed",
+    },
+    "Unavailable",
+  ],
+] as const)(
+  "message drawer shows raw bytes from %s through the request path",
+  async (_name, op, shown) => {
+    server.use(
+      rest.get("*/operations", (_req, res, ctx) => res(ctx.json({ operations: [op], total: 1 })))
+    );
+    const { user } = renderWithProviders(<DetailRequest slug="message" direction="x-to-n3" />);
+    await user.click(await screen.findByRole("button", { name: "View operation 1 details" }));
+    const dialog = screen.getByRole("dialog");
+    const label = within(dialog).getByText("Raw message hex", { selector: "dt" });
+    expect(label.parentElement).toHaveTextContent(shown);
+  }
+);
