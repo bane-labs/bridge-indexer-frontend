@@ -179,7 +179,7 @@ test("an executable message read from the destination Store withholds the sender
   expect(field(message, "Encoded metadata (hex, not the message payload)")).toHaveTextContent(
     recordedExecutableMessage.message!.metadata_hex!
   );
-  expect(field(message, "Raw message hex")).toHaveTextContent("Not provided by the backend yet");
+  expect(message.queryByText("Raw message hex")).not.toBeInTheDocument();
 });
 
 test("a committed execution with a failed target call is executed, with the failure shown", async () => {

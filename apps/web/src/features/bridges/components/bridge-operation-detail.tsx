@@ -321,9 +321,71 @@ function MessageSection({ op, sourceChain }: { op: BackendBridgeOperation; sourc
         <Field label="Encoded metadata (hex, not the message payload)">
           <Copyable value={message?.metadata_hex} label="encoded metadata" />
         </Field>
-        <Field label="Raw message hex">
-          <span className="text-muted-foreground">Not provided by the backend yet</span>
-        </Field>
+      </dl>
+    </section>
+  );
+}
+
+/** The MessageSend `message` argument: absent means not indexed, "0x" an observed empty message. */
+function RawMessageSection({ op }: { op: BackendBridgeOperation }) {
+  const raw = op.message?.raw_hex;
+  const evidence = op.message?.raw_evidence;
+  // Explorer links only for a chain this UI knows; other values are shown as reported.
+  const chain =
+    evidence?.chain === "neo_n3" || evidence?.chain === "neo_x" ? evidence.chain : undefined;
+  let rawValue: React.ReactNode;
+  if (raw === "0x") rawValue = "Empty message";
+  else if (raw) {
+    rawValue = (
+      <span className="flex items-start gap-1">
+        <code
+          className="bg-muted block max-h-48 min-w-0 flex-1 overflow-y-auto rounded p-2 font-mono text-xs break-all"
+          // A scrollable region must be keyboard-focusable (axe scrollable-region-focusable).
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          role="region"
+          aria-label="Raw message hex"
+        >
+          {raw}
+        </code>
+        <CopyButton text={raw} label="Copy raw message hex" />
+      </span>
+    );
+  }
+  const reference = (value: string | undefined, label: string, kind: "transaction" | "contract") =>
+    chain ? (
+      <ExplorerValue value={value} label={label} chain={chain} kind={kind} />
+    ) : (
+      <Copyable value={value} label={label} />
+    );
+  return (
+    <section aria-labelledby="operation-raw-message" className="space-y-3 border-t pt-5">
+      <h3 id="operation-raw-message" className="font-semibold">
+        Raw message
+      </h3>
+      <p className="text-muted-foreground text-xs">
+        The message bytes from the source MessageSend event, separate from the encoded metadata and
+        from any execution result.
+      </p>
+      <dl className="grid gap-4">
+        <Field label="Raw message hex">{rawValue}</Field>
+        {evidence && (
+          <>
+            <Field label="Read from">
+              {evidence.chain
+                ? `${chain ? getChainLabel(chain) : evidence.chain} MessageSend event`
+                : undefined}
+            </Field>
+            <Field label="Contract">
+              {reference(evidence.contract, "raw message contract", "contract")}
+            </Field>
+            <Field label="Block">{evidenceBlock(evidence)}</Field>
+            <Field label="Transaction">
+              {reference(evidence.tx_hash, "raw message transaction hash", "transaction")}
+            </Field>
+            <Field label="Event position">{evidence.position || undefined}</Field>
+          </>
+        )}
       </dl>
     </section>
   );
@@ -490,7 +552,10 @@ export function BridgeOperationDetail({
             {lifecycle && <LifecycleSections op={op} destinationChain={destinationChain} />}
 
             {lifecycle && op.bridge_type === "message" && (
-              <MessageSection op={op} sourceChain={sourceChain} />
+              <>
+                <MessageSection op={op} sourceChain={sourceChain} />
+                <RawMessageSection op={op} />
+              </>
             )}
 
             {!lifecycle && op.bridge_type === "message" && (
