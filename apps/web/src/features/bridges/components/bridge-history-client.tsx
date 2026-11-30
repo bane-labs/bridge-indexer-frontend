@@ -24,11 +24,6 @@ export function BridgeHistoryClient({ slug, direction }: BridgeHistoryClientProp
     return <BridgeHistoryError />;
   }
 
-  return (
-    <BridgeDetailView
-      history={data.history}
-      statuses={data.statuses}
-      indexerState={data.indexerState}
-    />
-  );
+  // Pass the per-section loading and error flags so a failed section never reads as empty.
+  return <BridgeDetailView {...data} />;
 }
