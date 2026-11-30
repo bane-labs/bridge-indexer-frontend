@@ -184,7 +184,9 @@ test("shows token contracts and reverse-direction explorer links", async () => {
   );
   await user.click(screen.getByRole("button", { name: "View operation 42 details" }));
   const dialog = screen.getByRole("dialog");
-  expect(within(dialog).getByText("100000000")).toBeInTheDocument();
+  expect(within(dialog).getByText("Amount (as reported)").parentElement).toHaveTextContent(
+    "100000000"
+  );
   expect(within(dialog).getByText("NEO")).toBeInTheDocument();
   expect(
     await within(dialog).findByRole("link", {

@@ -25,6 +25,7 @@ import { formatStateRoot } from "../lib/state-root";
 
 import { CopyButton } from "./copy-button";
 import { LifecycleBadge } from "./lifecycle-badge";
+import { OperationAmount } from "./operation-amount";
 
 import type { BackendBridgeOperation, BackendLifecycleEvidence } from "../types/backend-api";
 import type { ChainId } from "../types/bridge";
@@ -438,7 +439,12 @@ export function BridgeOperationDetail({
                   <Copyable value={formatStateRoot(op.root)} label="root" />
                 </Field>
                 {op.bridge_type !== "message" && (
-                  <Field label="Amount (as reported)">{op.amount || undefined}</Field>
+                  <>
+                    <Field label="Amount">
+                      {op.amount ? <OperationAmount operation={op} /> : undefined}
+                    </Field>
+                    <Field label="Amount (as reported)">{op.amount || undefined}</Field>
+                  </>
                 )}
                 {op.bridge_type === "token" && (
                   <Field label="Token symbol">{op.token_symbol}</Field>

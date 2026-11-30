@@ -16,6 +16,7 @@ import {
 import { BridgeOperationDetail } from "./bridge-operation-detail";
 import { HashCell } from "./hash-cell";
 import { LifecycleBadge } from "./lifecycle-badge";
+import { OperationAmount } from "./operation-amount";
 import { TxLinkCell } from "./tx-link-cell";
 
 import type { ChainId } from "../types/bridge";
@@ -113,7 +114,11 @@ export function BridgeHistoryTable({
                   <TableHead className="w-20">Nonce</TableHead>
                   <TableHead>Relay</TableHead>
                   <TableHead>{isMessage ? "Execution" : "Outcome"}</TableHead>
-                  {isMessage ? <TableHead>Type</TableHead> : <TableHead>Amount</TableHead>}
+                  {isMessage ? (
+                    <TableHead>Type</TableHead>
+                  ) : (
+                    <TableHead className="text-right">Amount</TableHead>
+                  )}
                   <TableHead>Root</TableHead>
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Relayed Tx</TableHead>
@@ -142,8 +147,8 @@ export function BridgeHistoryTable({
                           {op.message?.type ? describeMessageType(op) : UNKNOWN}
                         </TableCell>
                       ) : (
-                        <TableCell className="font-mono text-sm tabular-nums">
-                          {row.amount ?? "—"}
+                        <TableCell className="text-right text-sm whitespace-nowrap">
+                          {row.amount ? <OperationAmount operation={op} /> : "—"}
                         </TableCell>
                       )}
                       <TableCell>
@@ -187,7 +192,7 @@ export function BridgeHistoryTable({
                   <TableHead className="w-20">Nonce</TableHead>
                   <TableHead>Backend Status</TableHead>
                   <TableHead>Claim Tx</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
                   <TableHead>Root</TableHead>
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Dest Tx</TableHead>
@@ -216,8 +221,8 @@ export function BridgeHistoryTable({
                           destinationChain={destinationChain}
                         />
                       </TableCell>
-                      <TableCell className="font-mono text-sm tabular-nums">
-                        {row.amount ?? "—"}
+                      <TableCell className="text-right text-sm whitespace-nowrap">
+                        {row.amount ? <OperationAmount operation={row.operation} /> : "—"}
                       </TableCell>
                       <TableCell>
                         <HashCell hash={row.root} />
