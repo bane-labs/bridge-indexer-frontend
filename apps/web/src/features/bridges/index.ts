@@ -88,7 +88,6 @@ export { BridgeDetailView } from "./components/bridge-detail-view";
 
 // Components — dashboard (legacy, still used internally)
 export { BridgeDashboardEmpty } from "./components/bridge-dashboard-empty";
-export { BridgeDashboardError } from "./components/bridge-dashboard-error";
 export { BridgeDashboardSkeleton } from "./components/bridge-dashboard-skeleton";
 export { BridgeDashboardSummary as BridgeDashboardSummaryPanel } from "./components/bridge-dashboard-summary";
 export { BridgeGroupSection } from "./components/bridge-group-section";
