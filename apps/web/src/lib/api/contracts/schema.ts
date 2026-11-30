@@ -260,14 +260,25 @@ export interface components {
     };
     "github_com_bane-labs_bridge-indexer-backend_internal_datastore.DestinationCoverage": {
       chain?: string;
-      /**
-       * @description Part of the recovered interval was located through the N3 event filter
-       *     plugin's index rather than scanned (docs: N3 event filter plugin).
-       */
+      /** @description Deprecated: never set; index-located ranges do not count as coverage. */
       index_trusted?: boolean;
       proven?: boolean;
       proven_through?: number;
       reason?: string;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.AmountFormat": {
+      /**
+       * @description Decimals of the raw amount as emitted by the source event: the shared
+       *     (smaller) decimals of the pair. Decimal value = amount / 10^amount_decimals.
+       */
+      amount_decimals: number;
+      /**
+       * @description Configured fractional digits to display: exactly this many (padded with
+       *     zeros, trailing zeros kept, no decimal point when 0), rounded half up.
+       *     Absent: not configured; show the exact value without rounding, trailing
+       *     fractional zeros and a bare decimal point trimmed.
+       */
+      display_precision?: number;
     };
     /** @enum {string} */
     "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType":
@@ -354,7 +365,11 @@ export interface components {
       sender?: string;
       /** @description Executable messages: whether the execution result is sent back. */
       store_result?: boolean;
-      /** @description seconds, as set by the sender's chain */
+      /**
+       * @description Unix seconds when the message was sent. N3-origin metadata carries
+       *     milliseconds (Runtime.getTime); they are truncated to seconds here and
+       *     remain exact in metadata_hex.
+       */
       timestamp?: number;
     };
     "internal_api.Operation": {
@@ -365,6 +380,11 @@ export interface components {
       amb_message_type?: string;
       /** @description string to avoid big.Int JSON issues */
       amount?: string;
+      /**
+       * @description How to render the raw amount. Absent: unknown (messages, unlisted or
+       *     incomplete token pairs).
+       */
+      amount_format?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.AmountFormat"];
       bridge_type?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"];
       /** @description destination event time */
       completion_timestamp?: string;
