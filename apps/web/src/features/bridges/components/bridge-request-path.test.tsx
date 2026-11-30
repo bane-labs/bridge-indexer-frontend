@@ -19,6 +19,9 @@ import {
   otherPairSync,
   detailOperation,
   otherPairOperation,
+  sourceStateRoot,
+  otherStateRoot,
+  mismatchedStateRoot,
 } from "@/test/fixtures/bridge-health";
 import {
   legacyCompletedWithoutEvidence,
@@ -98,7 +101,7 @@ test("detail cards render backend state when history is empty and indexer state 
   server.use(rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))));
   renderWithProviders(<DetailRequest />);
   expect(await screen.findByText("42")).toBeInTheDocument();
-  expect(screen.getByText("0xsource")).toBeInTheDocument();
+  expect(screen.getByTitle(sourceStateRoot)).toHaveTextContent("0x005a5a…5a5a");
   expect(screen.getByText("Block #123")).toBeInTheDocument();
   expect(screen.getByLabelText("Indexer: Unknown")).toBeInTheDocument();
   expect(screen.getByText("Block Unavailable")).toBeInTheDocument();
@@ -223,7 +226,7 @@ test("the delayed filter includes the root mismatch counted in the summary", asy
             reason: "ROOT_MISMATCH_AT_EQUAL_NONCE",
             dst_nonce: 42,
             delta_nonce: 0,
-            dst_root: "0xdifferent",
+            dst_root: mismatchedStateRoot,
           },
         ])
       )
@@ -292,7 +295,7 @@ test("pair detail requests isolate same-symbol operations and sync instances", a
   expect(await screen.findByRole("heading", { name: "NDMEME Token Bridge" })).toBeInTheDocument();
   expect(screen.getAllByText("42").length).toBeGreaterThan(0);
   expect(screen.queryByText("999")).not.toBeInTheDocument();
-  expect(screen.queryByText("0xother")).not.toBeInTheDocument();
+  expect(screen.queryByTitle(otherStateRoot)).not.toBeInTheDocument();
 });
 
 test("unresolved token symbols can still open an exact pair detail page", async () => {
@@ -361,6 +364,78 @@ test("equal nonces do not assert sync when the backend reports a root mismatch",
   expect(await screen.findByLabelText("Operation: Root mismatch")).toBeInTheDocument();
   expect(screen.getByText("0 nonce difference")).toBeInTheDocument();
   expect(screen.queryByText(/In sync/)).not.toBeInTheDocument();
+});
+
+test.each(["n3-to-x", "x-to-n3"] as const)(
+  "%s shows equivalent roots with the same prefix and byte order",
+  async (direction) => {
+    const sync = direction === "n3-to-x" ? detailSync : reverseDetailSync;
+    const root = "8f886649" + "12".repeat(26) + "22df";
+    server.use(
+      rest.get("*/sync/instances", (_req, res, ctx) =>
+        res(
+          ctx.json([
+            {
+              ...sync,
+              status: "synced",
+              src_root: ` 0x${root}\n`,
+              dst_root: root.toUpperCase(),
+            },
+          ])
+        )
+      )
+    );
+    renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" direction={direction} />);
+    expect(await screen.findByText(/Roots match/)).toBeInTheDocument();
+    expect(screen.queryByText(/Roots differ/)).not.toBeInTheDocument();
+    expect(screen.getAllByTitle("0x" + root)).toHaveLength(2);
+  }
+);
+
+test.each([
+  ["root_mismatch", "Root mismatch", /Roots match/, sourceStateRoot.slice(2).toUpperCase()],
+  ["synced", "Synced", /Roots differ/, mismatchedStateRoot],
+] as const)(
+  "the backend %s verdict stays visible when the frontend root comparison disagrees",
+  async (status, verdict, comparison, dstRoot) => {
+    server.use(
+      rest.get("*/sync/instances", (_req, res, ctx) =>
+        res(ctx.json([{ ...rootMismatchSync, status, dst_root: dstRoot }]))
+      )
+    );
+    renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+    expect(await screen.findByText(comparison)).toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^Operation: /).map((badge) => badge.textContent)).toEqual([
+      expect.stringContaining(verdict),
+    ]);
+    if (status === "root_mismatch") expect(screen.queryByText(/In sync/)).not.toBeInTheDocument();
+  }
+);
+
+test("prefix-only roots are unavailable and are not compared or copied", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) =>
+      res(ctx.json([{ ...rootMismatchSync, status: "synced", src_root: " 0x ", dst_root: "0X" }]))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  expect(await screen.findByLabelText("Operation: Synced")).toBeInTheDocument();
+  expect(screen.queryByText(/Roots match|Roots differ/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /state root/ })).not.toBeInTheDocument();
+});
+
+test("identical malformed roots are shown as reported without asserting a match", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) =>
+      res(
+        ctx.json([{ ...rootMismatchSync, status: "synced", src_root: "0xzz", dst_root: " 0xzz\n" }])
+      )
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  expect(await screen.findByLabelText("Operation: Synced")).toBeInTheDocument();
+  expect(screen.getAllByTitle("0xzz")).toHaveLength(2);
+  expect(screen.queryByText(/Roots match|Roots differ/)).not.toBeInTheDocument();
 });
 
 test("negative nonce differences describe the destination as ahead", async () => {

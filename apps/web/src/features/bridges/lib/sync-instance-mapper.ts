@@ -6,8 +6,8 @@
  * The backend now provides authoritative sync state computed from actual
  * on-chain bridge contract state.
  */
-
 import { getTokenPairId, resolvedSyncInstanceTokenSymbol } from "./bridge-token-matching";
+import { formatStateRoot } from "./state-root";
 
 import type {
   BackendDirectionalInstanceSync,
@@ -61,14 +61,14 @@ function mapInstance(sync: BackendDirectionalInstanceSync): DirectionalBridgeSta
     destinationChain,
     source: {
       nonce: sync.src_nonce,
-      root: sync.src_root,
+      root: formatStateRoot(sync.src_root),
       blockNumber: sync.src_block_number,
       updatedAt: sync.src_observed_at,
     },
     destination: {
       synthetic: sync.dst_synthetic,
       nonce: sync.dst_nonce,
-      root: sync.dst_root,
+      root: formatStateRoot(sync.dst_root),
       blockNumber: sync.dst_block_number,
       updatedAt: sync.dst_observed_at,
     },

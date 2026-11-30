@@ -1,5 +1,6 @@
 import { resolveTokenSymbol } from "./bridge-operation-utils";
 import { deriveIndexerStatus, deriveOperationStatus } from "./bridge-status";
+import { formatStateRoot } from "./state-root";
 
 import type { BackendBridgeOperation, BackendOperationStatus } from "../types/backend-api";
 import type { DirectionalBridgeStatus } from "../types/bridge";
@@ -84,14 +85,14 @@ function mapGroupToStatus(group: OperationGroup): DirectionalBridgeStatus | null
 
   const source = {
     nonce: latestSource.nonce,
-    root: latestSource.root ?? EMPTY_ROOT,
+    root: formatStateRoot(latestSource.root ?? EMPTY_ROOT),
     blockNumber: latestSource.sourceBlockHeight,
     updatedAt: latestSource.timestamp,
   };
 
   const destination = {
     nonce: destinationNonce,
-    root: destinationRoot,
+    root: formatStateRoot(destinationRoot),
     blockNumber: latestCompleted?.destBlockHeight,
     updatedAt: destinationUpdatedAt,
   };

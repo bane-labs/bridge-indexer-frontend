@@ -12,6 +12,7 @@ import {
   relativeTime,
   shortenHash,
 } from "../lib/formatters";
+import { formatStateRoot, isStateRoot, stateRootsEqual } from "../lib/state-root";
 
 import { BridgeHistorySection } from "./bridge-history-section";
 import { BridgeTokenPairIdentity } from "./bridge-token-pair-identity";
@@ -190,7 +191,9 @@ function DirectionSyncCard({
     (status.source.nonce !== undefined && status.destination.nonce !== undefined
       ? status.source.nonce - status.destination.nonce
       : undefined);
-  const rootMatch = status.source.root === status.destination.root;
+  const sourceRoot = formatStateRoot(status.source.root);
+  const destinationRoot = formatStateRoot(status.destination.root);
+  const rootMatch = stateRootsEqual(sourceRoot, destinationRoot);
 
   return (
     <Card className="gap-0">
@@ -246,20 +249,15 @@ function DirectionSyncCard({
 
           {/* State root row */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4">
-            <div
-              className="text-foreground/80 font-mono text-sm tabular-nums"
-              title={status.source.root}
-            >
-              {shortenHash(status.source.root, 8, 4)}
-              {status.source.root && (
-                <CopyButton text={status.source.root} label="Copy source state root" />
-              )}
+            <div className="text-foreground/80 font-mono text-sm tabular-nums" title={sourceRoot}>
+              {shortenHash(sourceRoot, 8, 4)}
+              {sourceRoot && <CopyButton text={sourceRoot} label="Copy source state root" />}
             </div>
             <div className="flex w-36 flex-col items-center gap-1">
               <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
                 State Root
               </span>
-              {status.source.root === undefined || status.destination.root === undefined ? (
+              {!isStateRoot(sourceRoot) || !isStateRoot(destinationRoot) ? (
                 "Unavailable"
               ) : (
                 <RootMatchBadge match={rootMatch} />
@@ -267,11 +265,11 @@ function DirectionSyncCard({
             </div>
             <div
               className="text-foreground/80 text-right font-mono text-sm tabular-nums"
-              title={status.destination.root}
+              title={destinationRoot}
             >
-              {shortenHash(status.destination.root, 8, 4)}
-              {status.destination.root && (
-                <CopyButton text={status.destination.root} label="Copy destination state root" />
+              {shortenHash(destinationRoot, 8, 4)}
+              {destinationRoot && (
+                <CopyButton text={destinationRoot} label="Copy destination state root" />
               )}
             </div>
           </div>

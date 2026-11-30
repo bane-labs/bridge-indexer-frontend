@@ -21,6 +21,7 @@ import {
   targetCallSucceeded,
   verifiedMessageSender,
 } from "../lib/operation-lifecycle";
+import { formatStateRoot } from "../lib/state-root";
 
 import { CopyButton } from "./copy-button";
 import { LifecycleBadge } from "./lifecycle-badge";
@@ -434,7 +435,7 @@ export function BridgeOperationDetail({
                 <Field label="Nonce">{formatNonce(op.nonce)}</Field>
                 <Field label="Direction">{getDirectionLabel(sourceChain, destinationChain)}</Field>
                 <Field label="Root">
-                  <Copyable value={op.root} label="root" />
+                  <Copyable value={formatStateRoot(op.root)} label="root" />
                 </Field>
                 {op.bridge_type !== "message" && (
                   <Field label="Amount (as reported)">{op.amount || undefined}</Field>
