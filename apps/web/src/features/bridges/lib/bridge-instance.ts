@@ -1,6 +1,7 @@
 import { deriveComparisonSummary } from "./bridge-comparison";
 import { getBridgeSlug } from "./bridge-slugs";
 import { getDirectionLabel } from "./formatters";
+import { stateRootsEqual } from "./state-root";
 
 import type {
   BridgeFamily,
@@ -64,7 +65,7 @@ export function toBridgeInstanceRows(statuses: DirectionalBridgeStatus[]): Bridg
       (d.source.nonce !== undefined && d.destination.nonce !== undefined
         ? d.source.nonce - d.destination.nonce
         : undefined);
-    const rootMatch = d.source.root !== undefined && d.source.root === d.destination.root;
+    const rootMatch = stateRootsEqual(d.source.root, d.destination.root);
     const comparison =
       d.indexerStatus === "lagging"
         ? ("data_stale" as ComparisonSummary)

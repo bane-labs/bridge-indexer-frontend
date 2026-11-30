@@ -1,4 +1,5 @@
 import { shortenRoot } from "../lib/bridge-history-formatters";
+import { formatStateRoot } from "../lib/state-root";
 
 import { CopyButton } from "./copy-button";
 
@@ -11,7 +12,8 @@ interface HashCellProps {
  * Table cell content for root/hash values.
  * Shows a shortened hash with a copy button.
  */
-export function HashCell({ hash }: HashCellProps) {
+export function HashCell({ hash: value }: HashCellProps) {
+  const hash = formatStateRoot(value);
   if (!hash) return <span className="text-muted-foreground text-sm">Unavailable</span>;
   return (
     <span className="inline-flex items-center gap-1">

@@ -36,6 +36,25 @@ function row(operation: BackendBridgeOperation): BridgeOperationHistoryRow {
   };
 }
 
+test("history and drawer display and copy the same prefixed root without reversing bytes", async () => {
+  const rawRoot = "001122AABB" + "34".repeat(27);
+  const root = "0x" + rawRoot.toLowerCase();
+  const operation = { ...detailOperation, root: rawRoot };
+  const { user } = renderWithProviders(
+    <BridgeHistoryTable rows={[row(operation)]} sourceChain="neo_n3" destinationChain="neo_x" />
+  );
+  expect(screen.getByTitle(root)).toBeInTheDocument();
+  const copy = jest.spyOn(navigator.clipboard, "writeText");
+  await user.click(screen.getByRole("button", { name: /^Copy root / }));
+  expect(copy).toHaveBeenLastCalledWith(root);
+  await user.click(screen.getByRole("button", { name: "View operation 42 details" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText(root)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Copy root" }));
+  expect(copy).toHaveBeenLastCalledWith(root);
+  copy.mockRestore();
+});
+
 test("opens from the row, preserves links, closes with Escape, and restores focus", async () => {
   const operation = {
     ...detailOperation,

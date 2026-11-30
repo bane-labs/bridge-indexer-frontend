@@ -363,6 +363,27 @@ test("equal nonces do not assert sync when the backend reports a root mismatch",
   expect(screen.queryByText(/In sync/)).not.toBeInTheDocument();
 });
 
+test.each(["n3-to-x", "x-to-n3"] as const)(
+  "%s shows equivalent roots with the same prefix and byte order",
+  async (direction) => {
+    const sync = direction === "n3-to-x" ? detailSync : reverseDetailSync;
+    const root = "8f886649" + "12".repeat(26) + "22df";
+    server.use(
+      rest.get("*/sync/instances", (_req, res, ctx) =>
+        res(
+          ctx.json([
+            { ...sync, status: "synced", src_root: "0x" + root, dst_root: root.toUpperCase() },
+          ])
+        )
+      )
+    );
+    renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" direction={direction} />);
+    expect(await screen.findByText(/Roots match/)).toBeInTheDocument();
+    expect(screen.queryByText(/Roots differ/)).not.toBeInTheDocument();
+    expect(screen.getAllByTitle("0x" + root)).toHaveLength(2);
+  }
+);
+
 test("negative nonce differences describe the destination as ahead", async () => {
   server.use(
     rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([destinationAheadSync])))
