@@ -12,7 +12,7 @@ import {
   relativeTime,
   shortenHash,
 } from "../lib/formatters";
-import { formatStateRoot, stateRootsEqual } from "../lib/state-root";
+import { formatStateRoot, isStateRoot, stateRootsEqual } from "../lib/state-root";
 
 import { BridgeHistorySection } from "./bridge-history-section";
 import { BridgeTokenPairIdentity } from "./bridge-token-pair-identity";
@@ -257,7 +257,7 @@ function DirectionSyncCard({
               <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
                 State Root
               </span>
-              {sourceRoot === undefined || destinationRoot === undefined ? (
+              {!isStateRoot(sourceRoot) || !isStateRoot(destinationRoot) ? (
                 "Unavailable"
               ) : (
                 <RootMatchBadge match={rootMatch} />

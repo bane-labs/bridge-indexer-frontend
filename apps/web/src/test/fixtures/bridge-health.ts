@@ -29,6 +29,11 @@ export const legacyBridgeHealth: BackendLegacyHealth = {
     },
   ],
 };
+/** Synthetic 32-byte roots; leading zero bytes check that formatting keeps them. */
+export const sourceStateRoot = `0x00${"5a".repeat(31)}`;
+export const otherStateRoot = `0x00${"6b".repeat(31)}`;
+export const mismatchedStateRoot = `0x00${"7c".repeat(31)}`;
+
 export const detailSync: BackendDirectionalInstanceSync = {
   id: "ndmeme-forward",
   bridge_type: "token",
@@ -42,7 +47,7 @@ export const detailSync: BackendDirectionalInstanceSync = {
   src_nonce: 42,
   dst_nonce: 1,
   delta_nonce: 41,
-  src_root: "0xsource",
+  src_root: sourceStateRoot,
   src_block_number: 123,
   src_observed_at: "2026-11-19T09:00:00Z",
 };
@@ -58,7 +63,7 @@ export const otherPairSync: BackendDirectionalInstanceSync = {
   src_token: "0xccc",
   dst_token: "0xddd",
   src_nonce: 999,
-  src_root: "0xother",
+  src_root: otherStateRoot,
   dst_nonce: 998,
 };
 export const detailOperation: BackendBridgeOperation = {
@@ -72,7 +77,7 @@ export const detailOperation: BackendBridgeOperation = {
   token_contract: "0xaaa",
   dest_token_contract: "0xbbb",
   token_symbol: "NDMEME",
-  root: "0xsource",
+  root: sourceStateRoot,
   from_address: "0xsender",
   to_address: "0xrecipient",
   timestamp: "2026-11-19T09:00:00Z",
@@ -84,7 +89,7 @@ export const otherPairOperation: BackendBridgeOperation = {
   token_contract: "0xccc",
   dest_token_contract: "0xddd",
   source_tx_hash: "0xother-request",
-  root: "0xother",
+  root: otherStateRoot,
 };
 
 export const liveIndexerState: BackendIndexerStateResponse = {
@@ -143,7 +148,7 @@ export const rootMismatchSync: BackendDirectionalInstanceSync = {
   reason: "ROOT_MISMATCH_AT_EQUAL_NONCE",
   dst_nonce: 42,
   delta_nonce: 0,
-  dst_root: "0xdifferent",
+  dst_root: mismatchedStateRoot,
 };
 export const destinationAheadSync: BackendDirectionalInstanceSync = {
   ...detailSync,

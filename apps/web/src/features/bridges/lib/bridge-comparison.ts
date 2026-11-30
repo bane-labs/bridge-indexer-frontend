@@ -1,4 +1,4 @@
-import { stateRootsEqual } from "./state-root";
+import { isStateRoot, stateRootsEqual } from "./state-root";
 
 import type { BridgeSideState } from "../types/bridge";
 import type { ComparisonSummary } from "../types/bridge-state";
@@ -13,8 +13,8 @@ export function deriveComparisonSummary(
   if (
     source.nonce === undefined ||
     destination.nonce === undefined ||
-    !source.root?.trim() ||
-    !destination.root?.trim()
+    !isStateRoot(source.root) ||
+    !isStateRoot(destination.root)
   )
     return "unavailable";
   const nonceMatch = source.nonce === destination.nonce;
