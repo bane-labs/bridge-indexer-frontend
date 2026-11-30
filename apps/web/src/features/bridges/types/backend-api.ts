@@ -6,6 +6,7 @@
  */
 
 import type { BridgeFamily, ChainId } from "./bridge";
+import type { components } from "@/lib/api/contracts/schema";
 
 // ---------------------------------------------------------------------------
 // GET /operations
@@ -16,7 +17,26 @@ export type BackendDirection = "deposit" | "withdrawal";
 export type BackendOperationStatus = "pending" | "completed" | "stuck";
 export type BackendAMBMessageType = "executable" | "store_only" | "result";
 
-export interface BackendBridgeOperation {
+type GeneratedOperation = components["schemas"]["internal_api.Operation"];
+
+/**
+ * Lifecycle projection added by backend PR #41, generated from its OpenAPI contract.
+ * An absent field is unknown; `executionStatus: null` means execution does not apply.
+ * Backends without the projection omit `lifecycle`.
+ */
+export type BackendOperationLifecycle = Pick<
+  GeneratedOperation,
+  | "settlementStatus"
+  | "settledAt"
+  | "settlement_tx_hash"
+  | "executionStatus"
+  | "execution_tx_hash"
+  | "message"
+  | "lifecycle"
+>;
+export type BackendLifecycleEvidence = components["schemas"]["internal_api.Evidence"];
+
+export interface BackendBridgeOperation extends BackendOperationLifecycle {
   bridge_type: BackendBridgeType;
   direction: BackendDirection;
   nonce: number;

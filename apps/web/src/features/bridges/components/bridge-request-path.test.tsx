@@ -20,8 +20,13 @@ import {
   detailOperation,
   otherPairOperation,
 } from "@/test/fixtures/bridge-health";
+import {
+  legacyCompletedWithoutEvidence,
+  recordedTokenClaim,
+} from "@/test/fixtures/operation-lifecycle";
 
 import type { BridgeDirectionSlug } from "../lib/bridge-slugs";
+import type { BackendBridgeOperation, BackendOperationLifecycle } from "../types/backend-api";
 
 import { useBridgeHistory } from "../hooks/use-bridge-history";
 import { BridgeDashboardClient } from "./bridge-dashboard-client";
@@ -376,4 +381,80 @@ test("dashboard labels the latest bridge observation independently of polling", 
   const observation = await screen.findByText(/^Latest bridge observation /);
   expect(observation.getAttribute("title")).toBe(detailSync.src_observed_at);
   expect(screen.queryByText(/^Refreshed /)).not.toBeInTheDocument();
+});
+
+/** The lifecycle projection of a recorded response, applied to a fixture's identity. */
+function withLifecycle(
+  op: BackendBridgeOperation,
+  from: BackendOperationLifecycle
+): BackendBridgeOperation {
+  const { settlementStatus, settledAt, settlement_tx_hash, executionStatus, execution_tx_hash } =
+    from;
+  return {
+    ...op,
+    lifecycle: from.lifecycle,
+    ...(settlementStatus && { settlementStatus, settledAt, settlement_tx_hash }),
+    ...(executionStatus !== undefined && { executionStatus, execution_tx_hash }),
+  };
+}
+
+test("lifecycle responses separate relay from outcome and keep unknowns unknown", async () => {
+  const claimed = withLifecycle({ ...detailOperation, status: "stuck" }, recordedTokenClaim);
+  const unknown = withLifecycle(
+    { ...detailOperation, nonce: 41, status: "completed", dest_tx_hash: "0xlegacy-dest" },
+    legacyCompletedWithoutEvidence
+  );
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(ctx.json({ operations: [claimed, unknown], total: 2 }))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const table = await screen.findByRole("table");
+  expect(within(table).getByRole("columnheader", { name: "Relayed Tx" })).toBeInTheDocument();
+  expect(within(table).queryByRole("columnheader", { name: "Backend Status" })).toBeNull();
+  const [, claimedRow, unknownRow] = within(table).getAllByRole("row");
+  expect(within(claimedRow!).getByText("Completed")).toBeInTheDocument();
+  expect(within(claimedRow!).getByText("Claimed")).toBeInTheDocument();
+  expect(within(claimedRow!).queryByText(/stuck/i)).toBeNull();
+  expect(within(unknownRow!).getAllByText("Unknown")).toHaveLength(5);
+  expect(within(unknownRow!).queryByText(/completed/i)).toBeNull();
+  expect(within(unknownRow!).queryByRole("link", { name: /0xlegacy/ })).toBeNull();
+});
+
+test("legacy responses keep the reported legacy presentation", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(ctx.json({ operations: [{ ...detailOperation, status: "completed" }], total: 1 }))
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const table = await screen.findByRole("table");
+  expect(within(table).getByText("Completed (reported)")).toBeInTheDocument();
+  expect(within(table).queryByRole("columnheader", { name: "Relay" })).toBeNull();
+});
+
+test("lifecycle history keeps pagination and the exact token pair", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))),
+    rest.get("*/operations", (_req, res, ctx) =>
+      res(
+        ctx.json({
+          operations: [...paginatedDetailOperations, otherPairOperation].map((op) =>
+            withLifecycle(op, recordedTokenClaim)
+          ),
+          total: 12,
+        })
+      )
+    )
+  );
+  const { user } = renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const table = await screen.findByRole("table");
+  expect(within(table).getAllByRole("row")).toHaveLength(11);
+  expect(within(table).getByRole("columnheader", { name: "Outcome Tx" })).toBeInTheDocument();
+  await user.click(screen.getByLabelText("Go to next page"));
+  expect(within(table).getAllByRole("row")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "View operation 999 details" })).toBeNull();
 });

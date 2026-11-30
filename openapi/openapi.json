@@ -237,6 +237,133 @@
           }
         }
       }
+    },
+    "/operations": {
+      "get": {
+        "description": "Returns bridge operations with optional filtering by type, direction, status, and pagination.\nEach operation keeps every legacy field and adds the lifecycle projection: settlementStatus,\nsettledAt, settlement_tx_hash, executionStatus, execution_tx_hash, message and lifecycle.\nA projection field is present only when verified evidence or proven coverage establishes it;\nabsent means unknown (listed in lifecycle.unknown). executionStatus is null when execution\ndoes not apply (store and result messages).",
+        "tags": ["operations"],
+        "summary": "List bridge operations",
+        "parameters": [
+          {
+            "description": "Filter by bridge type",
+            "name": "bridge_type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["native", "token", "message"]
+            }
+          },
+          {
+            "description": "Filter by direction",
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["deposit", "withdrawal"]
+            }
+          },
+          {
+            "description": "Filter by status",
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["pending", "completed", "stuck"]
+            }
+          },
+          {
+            "description": "Page size (default: 50)",
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page offset (default: 0)",
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/internal_api.OperationsResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/internal_api.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/operations/{nonce}": {
+      "get": {
+        "description": "Returns all bridge operations matching the given nonce across all bridge types, directions and token pairs,\neach with the lifecycle projection described for GET /operations.",
+        "tags": ["operations"],
+        "summary": "Get operations by nonce",
+        "parameters": [
+          {
+            "description": "Operation nonce",
+            "name": "nonce",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/internal_api.Operation"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/internal_api.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/internal_api.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -423,6 +550,333 @@
             }
           }
         ]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_datastore.DestinationCoverage": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          },
+          "index_trusted": {
+            "description": "Part of the recovered interval was located through the N3 event filter\nplugin's index rather than scanned (docs: N3 event filter plugin).",
+            "type": "boolean"
+          },
+          "proven": {
+            "type": "boolean"
+          },
+          "proven_through": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType": {
+        "type": "string",
+        "enum": ["native", "token", "message"],
+        "x-enum-varnames": ["BridgeTypeNative", "BridgeTypeToken", "BridgeTypeMessage"]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.Direction": {
+        "type": "string",
+        "enum": ["deposit", "withdrawal"],
+        "x-enum-comments": {
+          "DirectionDeposit": "N3 → NeoX",
+          "DirectionWithdrawal": "NeoX → N3"
+        },
+        "x-enum-descriptions": ["N3 → NeoX", "NeoX → N3"],
+        "x-enum-varnames": ["DirectionDeposit", "DirectionWithdrawal"]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationStatus": {
+        "type": "string",
+        "enum": ["pending", "completed", "stuck"],
+        "x-enum-varnames": ["StatusPending", "StatusCompleted", "StatusStuck"]
+      },
+      "internal_api.ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "internal_api.Evidence": {
+        "type": "object",
+        "properties": {
+          "block_hash": {
+            "type": "string"
+          },
+          "block_height": {
+            "type": "integer"
+          },
+          "chain": {
+            "type": "string"
+          },
+          "contract": {
+            "type": "string"
+          },
+          "implementation": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "event, notification, call",
+            "type": "string"
+          },
+          "observed_at": {
+            "description": "block time",
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          },
+          "position": {
+            "description": "log index, notification index or call path",
+            "type": "string"
+          },
+          "tx_hash": {
+            "type": "string"
+          }
+        }
+      },
+      "internal_api.LifecycleInfo": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "description": "Later successful claim, or null.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.Evidence"
+              }
+            ],
+            "nullable": true
+          },
+          "claimable": {
+            "description": "Claimable outcome of the arrival, or null.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.Evidence"
+              }
+            ],
+            "nullable": true
+          },
+          "coverage": {
+            "description": "Destination-chain coverage: negative conclusions are published only\nwhen proven.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_datastore.DestinationCoverage"
+              }
+            ]
+          },
+          "distribution": {
+            "description": "Distribution in the relay transaction, or null.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.Evidence"
+              }
+            ],
+            "nullable": true
+          },
+          "execution": {
+            "description": "Committed message execution with its result, or null.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.Evidence"
+              }
+            ],
+            "nullable": true
+          },
+          "settlement": {
+            "description": "Destination arrival (relay) observation, or null.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.Evidence"
+              }
+            ],
+            "nullable": true
+          },
+          "unknown": {
+            "description": "Projection fields that are absent because they are unknown.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "internal_api.MessageInfo": {
+        "type": "object",
+        "properties": {
+          "metadata": {
+            "description": "Decoded metadata.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.MessageMetadata"
+              }
+            ]
+          },
+          "metadata_hex": {
+            "description": "Raw encoded metadata, hex with 0x prefix (ABI on Neo X, StdLib-serialized on N3).",
+            "type": "string"
+          },
+          "metadata_source": {
+            "description": "Where the type and metadata were read: the source MessageSend\n(\"source\") or the destination Store event (\"destination_store\").",
+            "type": "string"
+          },
+          "type": {
+            "description": "\"execute\", \"store\" or \"return\". Absent: unknown.",
+            "type": "string",
+            "enum": ["execute", "store", "return"]
+          }
+        }
+      },
+      "internal_api.MessageMetadata": {
+        "type": "object",
+        "properties": {
+          "related_message_nonce": {
+            "description": "Result messages: the nonce of the message the result belongs to.",
+            "type": "string"
+          },
+          "sender": {
+            "description": "Neo X address or N3 script hash (LE); only from source MessageSend metadata",
+            "type": "string"
+          },
+          "store_result": {
+            "description": "Executable messages: whether the execution result is sent back.",
+            "type": "boolean"
+          },
+          "timestamp": {
+            "description": "seconds, as set by the sender's chain",
+            "type": "integer"
+          }
+        }
+      },
+      "internal_api.Operation": {
+        "type": "object",
+        "properties": {
+          "amb_message_type": {
+            "description": "AMBMessageType is set for NeoX MessageSend events (executable | store_only | result).\nOmitted when unknown or for non-message operations.",
+            "type": "string"
+          },
+          "amount": {
+            "description": "string to avoid big.Int JSON issues",
+            "type": "string"
+          },
+          "bridge_type": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "completion_timestamp": {
+            "description": "destination event time",
+            "type": "string"
+          },
+          "dest_block_height": {
+            "type": "integer"
+          },
+          "dest_token_contract": {
+            "description": "destination chain token; nil for native bridge",
+            "type": "string"
+          },
+          "dest_tx_hash": {
+            "type": "string"
+          },
+          "destination_chain": {
+            "description": "\"neo_n3\" or \"neo_x\"",
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"
+          },
+          "executionStatus": {
+            "description": "\"executed\", \"not_executed\", or null for store/result messages. Absent: unknown.",
+            "type": "string",
+            "enum": ["executed", "not_executed"],
+            "nullable": true
+          },
+          "execution_tx_hash": {
+            "description": "Distribution, claim or message execution transaction; null unless executed.",
+            "type": "string",
+            "nullable": true
+          },
+          "from_address": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "description": "Evidence behind the projection.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.LifecycleInfo"
+              }
+            ]
+          },
+          "message": {
+            "description": "Present for message operations.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.MessageInfo"
+              }
+            ]
+          },
+          "nonce": {
+            "type": "integer"
+          },
+          "root": {
+            "description": "deposit/withdrawal root hash from event",
+            "type": "string"
+          },
+          "settledAt": {
+            "description": "Block time of the original destination arrival; null when not_settled.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "settlementStatus": {
+            "description": "\"settled\" or \"not_settled\". Absent: unknown.",
+            "type": "string",
+            "enum": ["settled", "not_settled"]
+          },
+          "settlement_tx_hash": {
+            "description": "Original destination arrival (relay) transaction; null when not_settled.",
+            "type": "string",
+            "nullable": true
+          },
+          "source_block_height": {
+            "type": "integer"
+          },
+          "source_chain": {
+            "description": "\"neo_n3\" or \"neo_x\"",
+            "type": "string"
+          },
+          "source_tx_hash": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.OperationStatus"
+          },
+          "timestamp": {
+            "description": "source event time",
+            "type": "string"
+          },
+          "to_address": {
+            "type": "string"
+          },
+          "token_contract": {
+            "description": "source chain token; nil for native bridge",
+            "type": "string"
+          }
+        }
+      },
+      "internal_api.OperationsResponse": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/internal_api.Operation"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
       }
     },
     "responses": {

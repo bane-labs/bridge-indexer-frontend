@@ -11,9 +11,21 @@ import {
   getExplorerTxUrl,
 } from "../lib/bridge-explorer-links";
 import { formatNonce, formatTimestamp, getChainLabel, getDirectionLabel } from "../lib/formatters";
+import {
+  describeMessageType,
+  describeOutcome,
+  describeRelay,
+  hasLifecycle,
+  messageMetadataTime,
+  outcomeTransactionLabel,
+  targetCallSucceeded,
+  verifiedMessageSender,
+} from "../lib/operation-lifecycle";
 
 import { CopyButton } from "./copy-button";
+import { LifecycleBadge } from "./lifecycle-badge";
 
+import type { BackendBridgeOperation, BackendLifecycleEvidence } from "../types/backend-api";
 import type { ChainId } from "../types/bridge";
 import type { BridgeOperationHistoryRow } from "../types/bridge-history";
 
@@ -114,6 +126,209 @@ function TimeValue({ value }: { value?: string }) {
   );
 }
 
+const UNKNOWN = <span className="text-muted-foreground italic">Unknown</span>;
+const TARGET_RESULT = { true: "Succeeded", false: "Failed" } as const;
+const NOT_APPLICABLE = <span className="text-muted-foreground">Not applicable</span>;
+
+/** Unknown when absent, Not applicable when null, an explicit None when proven negative. */
+function projected(
+  status: string | null | undefined,
+  negative: { status: string; label: string },
+  value: React.ReactNode
+): React.ReactNode {
+  if (status === undefined) return UNKNOWN;
+  if (status === null) return NOT_APPLICABLE;
+  if (status === negative.status) {
+    return <span className="text-muted-foreground">None ({negative.label})</span>;
+  }
+  return value;
+}
+
+function evidenceBlock(evidence?: BackendLifecycleEvidence | null) {
+  return evidence?.block_height === undefined
+    ? undefined
+    : `#${formatNonce(evidence.block_height)}`;
+}
+
+/** Relay settlement and destination outcome from the backend lifecycle projection. */
+function LifecycleSections({
+  op,
+  destinationChain,
+}: {
+  op: BackendBridgeOperation;
+  destinationChain: ChainId;
+}) {
+  const evidence = op.lifecycle;
+  const coverage = evidence?.coverage;
+  const isMessage = op.bridge_type === "message";
+  const notRelayed = { status: "not_settled", label: "not relayed" };
+  const notExecuted = { status: "not_executed", label: "not executed" };
+  const outcomeTx = (
+    <>
+      <ExplorerValue
+        value={op.execution_tx_hash ?? undefined}
+        label={outcomeTransactionLabel(op).toLowerCase()}
+        chain={destinationChain}
+        kind="transaction"
+      />
+      {op.execution_tx_hash && op.execution_tx_hash === op.settlement_tx_hash && (
+        <span className="text-muted-foreground mt-1 block text-xs">
+          Same transaction as the relay.
+        </span>
+      )}
+    </>
+  );
+  const success = targetCallSucceeded(evidence?.execution);
+
+  return (
+    <>
+      <section aria-labelledby="operation-relay" className="space-y-3 border-t pt-5">
+        <h3 id="operation-relay" className="font-semibold">
+          Relay · {getChainLabel(destinationChain)}
+        </h3>
+        <p className="text-muted-foreground text-xs">
+          Arrival of the operation on the destination chain. A later claim or execution does not
+          change it.
+        </p>
+        <dl className="grid gap-4">
+          <Field label="Relay status">
+            <LifecycleBadge value={describeRelay(op)} />
+          </Field>
+          <Field label="Relayed transaction">
+            {projected(
+              op.settlementStatus,
+              notRelayed,
+              <ExplorerValue
+                value={op.settlement_tx_hash ?? undefined}
+                label="relayed transaction hash"
+                chain={destinationChain}
+                kind="transaction"
+              />
+            )}
+          </Field>
+          <Field label="Relay block">
+            {projected(op.settlementStatus, notRelayed, evidenceBlock(evidence?.settlement))}
+          </Field>
+          <Field label="Settled">
+            {projected(
+              op.settlementStatus,
+              notRelayed,
+              op.settledAt ? <TimeValue value={op.settledAt} /> : undefined
+            )}
+          </Field>
+        </dl>
+      </section>
+
+      <section aria-labelledby="operation-outcome" className="space-y-3 border-t pt-5">
+        <h3 id="operation-outcome" className="font-semibold">
+          {isMessage ? "Execution" : "Outcome"} · {getChainLabel(destinationChain)}
+        </h3>
+        <p className="text-muted-foreground text-xs">
+          {isMessage
+            ? "Executed means the message bridge committed the execution; the target call result is reported separately."
+            : "Distribution during the relay, or a later claim."}
+        </p>
+        <dl className="grid gap-4">
+          <Field label={isMessage ? "Execution status" : "Outcome"}>
+            <LifecycleBadge value={describeOutcome(op)} />
+          </Field>
+          <Field label={outcomeTransactionLabel(op)}>
+            {projected(op.executionStatus, notExecuted, outcomeTx)}
+          </Field>
+          {isMessage && op.executionStatus === "executed" && (
+            <Field label="Target call result">
+              {success === undefined
+                ? "Not reported as success or failure by this chain's Execution event"
+                : TARGET_RESULT[`${success}`]}
+            </Field>
+          )}
+          {!isMessage && evidence?.claimable && (
+            <Field label="Made claimable in">
+              <ExplorerValue
+                value={evidence.claimable.tx_hash}
+                label="claimable transaction hash"
+                chain={destinationChain}
+                kind="transaction"
+              />
+            </Field>
+          )}
+        </dl>
+      </section>
+
+      <section aria-labelledby="operation-coverage" className="space-y-3 border-t pt-5">
+        <h3 id="operation-coverage" className="font-semibold">
+          Evidence coverage
+        </h3>
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Field label="Destination coverage">
+            {coverage?.proven
+              ? `Proven through block #${formatNonce(coverage.proven_through)}`
+              : `Not proven${coverage?.reason ? `: ${coverage.reason}` : ""}`}
+          </Field>
+          <Field label="Unknown fields">
+            {evidence?.unknown?.length ? evidence.unknown.join(", ") : "None"}
+          </Field>
+        </dl>
+        {!coverage?.proven && (
+          <p className="text-muted-foreground text-xs">
+            Without proven destination coverage, missing relays, claims and executions stay unknown
+            rather than negative.
+          </p>
+        )}
+      </section>
+    </>
+  );
+}
+
+function MessageSection({ op, sourceChain }: { op: BackendBridgeOperation; sourceChain: ChainId }) {
+  const message = op.message;
+  const source = message?.metadata_source;
+  const provenance = {
+    source: `source MessageSend on ${getChainLabel(sourceChain)}`,
+    destination_store: "destination Store event (relayer-encoded)",
+  }[source ?? ""];
+  const sender = verifiedMessageSender(op);
+  let senderValue: React.ReactNode;
+  if (sender) senderValue = <Copyable value={sender} label="metadata sender" />;
+  else if (source === "destination_store") {
+    senderValue = (
+      <span className="text-muted-foreground">
+        Not verified: destination Store metadata does not carry the source sender
+      </span>
+    );
+  }
+  const metadata = message?.metadata;
+  return (
+    <section aria-labelledby="operation-message" className="space-y-3 border-t pt-5">
+      <h3 id="operation-message" className="font-semibold">
+        Message
+      </h3>
+      <dl className="grid gap-4">
+        <Field label="Message type">{message?.type ? describeMessageType(op) : UNKNOWN}</Field>
+        <Field label="Metadata source">{provenance}</Field>
+        <Field label="Metadata sender">{senderValue}</Field>
+        <Field label="Metadata timestamp (sender chain)">
+          {metadata?.timestamp === undefined ? undefined : (
+            <TimeValue value={messageMetadataTime(op)} />
+          )}
+        </Field>
+        {metadata?.store_result !== undefined && (
+          <Field label="Result requested">{metadata.store_result ? "Yes" : "No"}</Field>
+        )}
+        {metadata?.related_message_nonce !== undefined && (
+          <Field label="Result for message nonce">{metadata.related_message_nonce}</Field>
+        )}
+        <Field label="Encoded metadata (hex, not the message payload)">
+          <Copyable value={message?.metadata_hex} label="encoded metadata" />
+        </Field>
+        <Field label="Raw message hex">
+          <span className="text-muted-foreground">Not provided by the backend yet</span>
+        </Field>
+      </dl>
+    </section>
+  );
+}
+
 export function BridgeOperationDetail({
   row,
   sourceChain,
@@ -122,6 +337,7 @@ export function BridgeOperationDetail({
   returnFocus,
 }: BridgeOperationDetailProps) {
   const op = row?.operation;
+  const lifecycle = op ? hasLifecycle(op) : false;
   return (
     <Sheet
       open={row !== null}
@@ -213,10 +429,12 @@ export function BridgeOperationDetail({
               <h3 id="operation-destination" className="font-semibold">
                 Destination · {getChainLabel(destinationChain)}
               </h3>
-              <p className="text-muted-foreground text-xs">
-                Destination transaction and legacy completion time are reported by the backend; they
-                do not independently establish execution, distribution, or a claim.
-              </p>
+              {!lifecycle && (
+                <p className="text-muted-foreground text-xs">
+                  Destination transaction and legacy completion time are reported by the backend;
+                  they do not independently establish execution, distribution, or a claim.
+                </p>
+              )}
               <dl className="grid gap-4">
                 <Field label="Recipient">
                   <ExplorerValue
@@ -226,23 +444,27 @@ export function BridgeOperationDetail({
                     kind="address"
                   />
                 </Field>
-                <Field label="Transaction">
-                  <ExplorerValue
-                    value={op.dest_tx_hash}
-                    label="destination transaction hash"
-                    chain={destinationChain}
-                    kind="transaction"
-                  />
-                </Field>
-                <Field label="Block">
-                  {op.dest_block_height === undefined
-                    ? undefined
-                    : `#${formatNonce(op.dest_block_height)}`}
-                </Field>
-                <Field label="Completion timestamp (legacy)">
-                  <TimeValue value={op.completion_timestamp} />
-                </Field>
-                {op.claim_tx_hash && (
+                {!lifecycle && (
+                  <>
+                    <Field label="Transaction">
+                      <ExplorerValue
+                        value={op.dest_tx_hash}
+                        label="destination transaction hash"
+                        chain={destinationChain}
+                        kind="transaction"
+                      />
+                    </Field>
+                    <Field label="Block">
+                      {op.dest_block_height === undefined
+                        ? undefined
+                        : `#${formatNonce(op.dest_block_height)}`}
+                    </Field>
+                    <Field label="Completion timestamp (legacy)">
+                      <TimeValue value={op.completion_timestamp} />
+                    </Field>
+                  </>
+                )}
+                {!lifecycle && op.claim_tx_hash && (
                   <Field label="Claim transaction">
                     <ExplorerValue
                       value={op.claim_tx_hash}
@@ -265,7 +487,13 @@ export function BridgeOperationDetail({
               </dl>
             </section>
 
-            {op.bridge_type === "message" && (
+            {lifecycle && <LifecycleSections op={op} destinationChain={destinationChain} />}
+
+            {lifecycle && op.bridge_type === "message" && (
+              <MessageSection op={op} sourceChain={sourceChain} />
+            )}
+
+            {!lifecycle && op.bridge_type === "message" && (
               <section aria-labelledby="operation-message" className="space-y-3 border-t pt-5">
                 <h3 id="operation-message" className="font-semibold">
                   Message
