@@ -27,6 +27,14 @@ This generates TypeScript types from the OpenAPI spec:
 3. **Commit both files**: The spec AND generated types must be committed together
 4. **TypeScript will catch breaking changes**: Compile errors indicate contract changes
 
+## Bridge indexer operations
+
+`/operations` and `/operations/{nonce}`, with the schemas they reference, are copied unchanged from
+the bridge indexer backend's Swagger 2.0 contract (`docs/swagger/swagger.json` at backend commit
+`f31d4ac`, PR #41) after a mechanical conversion with `swagger2openapi@7.0.8`. To update them,
+convert the backend's current `swagger.json` the same way, replace those two paths and their
+referenced schemas here, and run `pnpm api:gen`. Do not edit them by hand.
+
 ## Example API Spec
 
 The current spec includes example endpoints:
