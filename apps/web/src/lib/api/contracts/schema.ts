@@ -331,6 +331,17 @@ export interface components {
        */
       metadata_source?: string;
       /**
+       * @description The source MessageSend event raw_hex was read from (payload omitted).
+       *     Present with raw_hex.
+       */
+      raw_evidence?: components["schemas"]["internal_api.Evidence"];
+      /**
+       * @description The raw message bytes (the MessageSend message argument, not its
+       *     metadata or any execution result), hex with 0x prefix. "0x" is an
+       *     observed empty message. Absent: unknown (not indexed yet).
+       */
+      raw_hex?: string;
+      /**
        * @description "execute", "store" or "return". Absent: unknown.
        * @enum {string}
        */
