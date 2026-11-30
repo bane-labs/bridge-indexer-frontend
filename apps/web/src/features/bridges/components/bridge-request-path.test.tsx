@@ -22,6 +22,7 @@ import {
 } from "@/test/fixtures/bridge-health";
 import {
   legacyCompletedWithoutEvidence,
+  recordedRawMessageNeoX,
   recordedTokenClaim,
 } from "@/test/fixtures/operation-lifecycle";
 
@@ -458,3 +459,37 @@ test("lifecycle history keeps pagination and the exact token pair", async () => 
   expect(within(table).getAllByRole("row")).toHaveLength(2);
   expect(screen.queryByRole("button", { name: "View operation 999 details" })).toBeNull();
 });
+
+test.each([
+  ["a raw-message backend", recordedRawMessageNeoX, "0x48656c6c6f2066726f6d204e656f58"],
+  [
+    "a legacy backend",
+    // Production message record shape (legacy backend, no lifecycle projection).
+    {
+      bridge_type: "message",
+      direction: "withdrawal",
+      nonce: 1,
+      source_chain: "neo_x",
+      destination_chain: "neo_n3",
+      source_block_height: 4993835,
+      source_tx_hash: "0xe2b790cbcd3ae1f7c793f8926a40480161e7be324c3085b0e4a624ba5028e5e5",
+      from_address: "unknown",
+      to_address: "",
+      timestamp: "2025-12-10T10:21:28Z",
+      status: "completed",
+    },
+    "Unavailable",
+  ],
+] as const)(
+  "message drawer shows raw bytes from %s through the request path",
+  async (_name, op, shown) => {
+    server.use(
+      rest.get("*/operations", (_req, res, ctx) => res(ctx.json({ operations: [op], total: 1 })))
+    );
+    const { user } = renderWithProviders(<DetailRequest slug="message" direction="x-to-n3" />);
+    await user.click(await screen.findByRole("button", { name: "View operation 1 details" }));
+    const dialog = screen.getByRole("dialog");
+    const label = within(dialog).getByText("Raw message hex", { selector: "dt" });
+    expect(label.parentElement).toHaveTextContent(shown);
+  }
+);

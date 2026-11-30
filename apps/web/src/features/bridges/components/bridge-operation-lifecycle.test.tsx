@@ -4,14 +4,18 @@ import { renderWithProviders } from "@/test";
 import {
   legacyCompletedWithoutEvidence,
   productionLegacyOperation,
+  recordedRawMessageN3,
+  recordedRawMessageNeoX,
   recordedClaimableUnknown,
   recordedExecutableMessage,
   recordedImmediateDistribution,
   recordedTokenClaim,
   syntheticAwaitingRelay,
   syntheticClaimableProven,
+  syntheticEmptyRawMessage,
   syntheticFailedTargetMessage,
   syntheticStoreMessage,
+  syntheticUnknownRawMessage,
 } from "@/test/fixtures/operation-lifecycle";
 
 import { buildRows } from "../lib/bridge-history-rows";
@@ -179,7 +183,7 @@ test("an executable message read from the destination Store withholds the sender
   expect(field(message, "Encoded metadata (hex, not the message payload)")).toHaveTextContent(
     recordedExecutableMessage.message!.metadata_hex!
   );
-  expect(field(message, "Raw message hex")).toHaveTextContent("Not provided by the backend yet");
+  expect(message.queryByText("Raw message hex")).not.toBeInTheDocument();
 });
 
 test("a committed execution with a failed target call is executed, with the failure shown", async () => {
@@ -249,4 +253,136 @@ test("a page with any response lacking the projection uses the legacy layout", (
   );
   expect(screen.getByRole("columnheader", { name: "Backend Status" })).toBeInTheDocument();
   expect(screen.queryByRole("columnheader", { name: "Relay" })).not.toBeInTheDocument();
+});
+
+describe("raw message", () => {
+  test("shows observed bytes with copy and source MessageSend provenance", async () => {
+    const op = recordedRawMessageNeoX;
+    const { user } = renderTable(op);
+    await user.click(screen.getByRole("button", { name: "View operation 1 details" }));
+    const dialog = screen.getByRole("dialog");
+    const raw = section(dialog, /^Raw message$/);
+    const value = field(raw, "Raw message hex");
+    expect(value).toHaveTextContent(op.message!.raw_hex!);
+    expect(value).not.toHaveTextContent(op.message!.metadata_hex!);
+    const copy = jest.spyOn(navigator.clipboard, "writeText");
+    await user.click(within(value).getByRole("button", { name: "Copy raw message hex" }));
+    expect(copy).toHaveBeenCalledWith("0x48656c6c6f2066726f6d204e656f58");
+    copy.mockRestore();
+    // Long payloads scroll inside a keyboard-focusable region.
+    expect(within(value).getByRole("region", { name: "Raw message hex" })).toHaveAttribute(
+      "tabindex",
+      "0"
+    );
+
+    expect(field(raw, "Read from")).toHaveTextContent("Neo X MessageSend event");
+    expect(
+      await raw.findByRole("link", { name: "View raw message contract on Neo X explorer" })
+    ).toHaveAttribute(
+      "href",
+      "https://xexplorer.neo.org/address/0x1212000000000000000000000000000000000009"
+    );
+    expect(field(raw, "Block")).toHaveTextContent("#4,993,835");
+    expect(
+      await raw.findByRole("link", { name: "View raw message transaction hash on Neo X explorer" })
+    ).toHaveAttribute("href", `https://xexplorer.neo.org/tx/${op.message!.raw_evidence!.tx_hash}`);
+    expect(field(raw, "Event position")).toHaveTextContent("0");
+
+    // Metadata stays in the message section, without the raw bytes.
+    const message = section(dialog, /^Message$/);
+    expect(message.queryByText(op.message!.raw_hex!)).not.toBeInTheDocument();
+  });
+
+  test("links N3 provenance to the N3 explorer", async () => {
+    const op = recordedRawMessageN3;
+    const raw = section(await openDrawer(op), /^Raw message$/);
+    expect(field(raw, "Raw message hex")).toHaveTextContent("0x2000");
+    expect(field(raw, "Read from")).toHaveTextContent("Neo N3 MessageSend event");
+    expect(field(raw, "Event position")).toHaveTextContent("0:1");
+    expect(
+      await raw.findByRole("link", { name: "View raw message transaction hash on Neo N3 explorer" })
+    ).toHaveAttribute(
+      "href",
+      `https://dora.coz.io/transaction/neo3/mainnet/0x${op.message!.raw_evidence!.tx_hash}`
+    );
+    expect(
+      await raw.findByRole("link", { name: "View raw message contract on Neo N3 explorer" })
+    ).toHaveAttribute(
+      "href",
+      `https://dora.coz.io/contract/neo3/mainnet/0x${op.message!.raw_evidence!.contract}`
+    );
+  });
+
+  test("an observed empty message reads Empty message, not Unavailable", async () => {
+    const raw = section(await openDrawer(syntheticEmptyRawMessage), /^Raw message$/);
+    const value = field(raw, "Raw message hex");
+    expect(value).toHaveTextContent("Empty message");
+    expect(value).not.toHaveTextContent("Unavailable");
+    expect(within(value).queryByRole("button")).not.toBeInTheDocument();
+    expect(field(raw, "Block")).toHaveTextContent("#8,484,786");
+  });
+
+  test("unknown bytes read Unavailable without provenance", async () => {
+    const dialog = await openDrawer(syntheticUnknownRawMessage);
+    const raw = section(dialog, /^Raw message$/);
+    expect(field(raw, "Raw message hex")).toHaveTextContent("Unavailable");
+    expect(raw.queryByText("Empty message")).not.toBeInTheDocument();
+    for (const label of ["Read from", "Contract", "Block", "Transaction", "Event position"]) {
+      expect(raw.queryByText(label)).not.toBeInTheDocument();
+    }
+    expect(field(section(dialog, /^Evidence coverage/), "Unknown fields")).toHaveTextContent(
+      "message.raw_hex"
+    );
+  });
+
+  test("an older lifecycle response without raw fields reads Unavailable", async () => {
+    const raw = section(await openDrawer(recordedExecutableMessage), /^Raw message$/);
+    expect(field(raw, "Raw message hex")).toHaveTextContent("Unavailable");
+  });
+
+  test("incomplete provenance shows only reported values, without invented links", async () => {
+    const op = {
+      ...recordedRawMessageNeoX,
+      message: {
+        ...recordedRawMessageNeoX.message,
+        raw_evidence: { chain: "neo_future", tx_hash: "0xabc" },
+      },
+    };
+    const raw = section(await openDrawer(op), /^Raw message$/);
+    expect(field(raw, "Read from")).toHaveTextContent("neo_future MessageSend event");
+    expect(field(raw, "Transaction")).toHaveTextContent("0xabc");
+    expect(
+      raw.getByRole("button", { name: "Copy raw message transaction hash" })
+    ).toBeInTheDocument();
+    expect(raw.queryByRole("link")).not.toBeInTheDocument();
+    for (const label of ["Contract", "Block", "Event position"]) {
+      expect(field(raw, label)).toHaveTextContent("Unavailable");
+    }
+  });
+
+  test("raw bytes stay separate from an execution result", async () => {
+    const op = {
+      ...syntheticFailedTargetMessage,
+      message: { ...syntheticFailedTargetMessage.message, raw_hex: "0xdeadbeef" },
+    };
+    const dialog = await openDrawer(op);
+    const raw = field(section(dialog, /^Raw message$/), "Raw message hex");
+    expect(raw.querySelector("dd")).toHaveTextContent(/^0xdeadbeef$/);
+    expect(field(section(dialog, /^Execution ·/), "Target call result")).toHaveTextContent(
+      "Failed"
+    );
+  });
+
+  test("empty provenance values read Unavailable", async () => {
+    const op = {
+      ...recordedRawMessageNeoX,
+      message: {
+        ...recordedRawMessageNeoX.message,
+        raw_evidence: { ...recordedRawMessageNeoX.message!.raw_evidence, chain: "", position: "" },
+      },
+    };
+    const raw = section(await openDrawer(op), /^Raw message$/);
+    expect(field(raw, "Read from")).toHaveTextContent("Unavailable");
+    expect(field(raw, "Event position")).toHaveTextContent("Unavailable");
+  });
 });

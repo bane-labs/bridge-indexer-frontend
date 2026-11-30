@@ -425,3 +425,135 @@ export const syntheticFailedTargetMessage: BackendBridgeOperation = {
     unknown: [],
   },
 };
+
+/**
+ * Recorded with backend PR #44 (4addc5b): the operation served by GET /operations/{nonce} after
+ * the live N3 path decoded the recorded mainnet MessageSend nonce 1
+ * (TestN3MessagePayloadFromRecordedMessageSend). The raw message is 0x2000.
+ */
+export const recordedRawMessageN3: BackendBridgeOperation = {
+  bridge_type: "message",
+  destination_chain: "neo_x",
+  direction: "deposit",
+  executionStatus: null,
+  execution_tx_hash: null,
+  from_address: "unknown",
+  lifecycle: {
+    claim: null,
+    claimable: null,
+    coverage: {
+      chain: "neo_x",
+      proven: false,
+      proven_through: 0,
+      reason: "no historical recovery recorded",
+    },
+    distribution: null,
+    execution: null,
+    settlement: null,
+    unknown: ["settlementStatus"],
+  },
+  message: {
+    metadata: {
+      related_message_nonce: "2",
+      sender: "ce7a2e6b6a6d587d27d95946f8cec0f7cb398c6c",
+      timestamp: 1765362901113,
+    },
+    metadata_hex: "0x400421010221067920d4079b0128146c8c39cbf7c0cef84659d9277d586d6a6b2e7ace210102",
+    metadata_source: "source",
+    raw_evidence: {
+      block_hash: "6606069c85773ed96a46295e10e64535dd7fa4888850afa5302484b8b286642d",
+      block_height: 8484786,
+      chain: "neo_n3",
+      contract: "de9cc59df7484ae2f2d2c1ce7a66dccbd5c8bd11",
+      kind: "notification",
+      observed_at: "2025-12-10T10:35:01.113Z",
+      position: "0:1",
+      tx_hash: "ae533f74a22a33827718b14ebc083df8f3425f1a396e8a2cf7cebfe104311a57",
+    },
+    raw_hex: "0x2000",
+    type: "return",
+  },
+  nonce: 1,
+  root: "3098f856a7af267bb247510992f08c8dbcd2b7b8e700520891f179fc013a6f4c",
+  source_block_height: 8484786,
+  source_chain: "neo_n3",
+  source_tx_hash: "ae533f74a22a33827718b14ebc083df8f3425f1a396e8a2cf7cebfe104311a57",
+  status: "pending",
+  timestamp: "2025-12-10T10:35:01.113Z",
+  to_address: "",
+};
+
+/**
+ * Recorded with backend PR #44 (4addc5b): the recorded mainnet Neo X MessageSend nonce 1
+ * ("Hello from NeoX") served by the API (TestNeoXMessagePayloadThroughAPI). Block times are
+ * that test's synthetic stand-in.
+ */
+export const recordedRawMessageNeoX: BackendBridgeOperation = {
+  amb_message_type: "store_only",
+  bridge_type: "message",
+  completion_timestamp: "2025-06-15T15:06:40Z",
+  destination_chain: "neo_n3",
+  direction: "withdrawal",
+  executionStatus: null,
+  execution_tx_hash: null,
+  from_address: "0x170c095A1a24958597177cb74044138C90944BCC",
+  lifecycle: {
+    claim: null,
+    claimable: null,
+    coverage: {
+      chain: "neo_n3",
+      proven: false,
+      proven_through: 0,
+      reason: "no historical recovery recorded",
+    },
+    distribution: null,
+    execution: null,
+    settlement: null,
+    unknown: ["settlementStatus"],
+  },
+  message: {
+    metadata: {
+      sender: "0x170c095a1a24958597177cb74044138c90944bcc",
+      timestamp: 1765362088,
+    },
+    metadata_hex:
+      "0x000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000693949a8000000000000000000000000170c095a1a24958597177cb74044138c90944bcc",
+    metadata_source: "source",
+    raw_evidence: {
+      block_hash: "0x4ed3507e2aacab6f6a87e381d1c348c352cbc2085423c48b79e96f1f45154945",
+      block_height: 4993835,
+      chain: "neo_x",
+      contract: "0x1212000000000000000000000000000000000009",
+      kind: "event",
+      observed_at: "2025-06-15T15:06:40Z",
+      position: "0",
+      tx_hash: "0xe2b790cbcd3ae1f7c793f8926a40480161e7be324c3085b0e4a624ba5028e5e5",
+    },
+    raw_hex: "0x48656c6c6f2066726f6d204e656f58",
+    type: "store",
+  },
+  nonce: 1,
+  root: "0xab64207556a2aebb36f174abd11949c48da5f7c9b7f72ef2abb827b29cf2f51a",
+  source_block_height: 4993835,
+  source_chain: "neo_x",
+  source_tx_hash: "0xe2b790cbcd3ae1f7c793f8926a40480161e7be324c3085b0e4a624ba5028e5e5",
+  status: "completed",
+  timestamp: "2025-06-15T15:06:40Z",
+  to_address: "",
+};
+
+/** Synthetic: the recorded N3 message as an observed empty message. */
+export const syntheticEmptyRawMessage: BackendBridgeOperation = {
+  ...recordedRawMessageN3,
+  message: { ...recordedRawMessageN3.message, raw_hex: "0x" },
+};
+
+/** Synthetic: the recorded N3 message before its bytes are indexed (backend #44, unknown). */
+export const syntheticUnknownRawMessage: BackendBridgeOperation = {
+  ...recordedRawMessageN3,
+  message: { ...recordedRawMessageN3.message, raw_hex: undefined, raw_evidence: undefined },
+  lifecycle: {
+    ...recordedRawMessageN3.lifecycle,
+    unknown: ["settlementStatus", "message.raw_hex"],
+  },
+};
