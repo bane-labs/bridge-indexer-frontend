@@ -57,6 +57,11 @@ function mapOperationsToHistory(
   };
 }
 
+// Failed and never loaded; also true while a retry runs, which returns the query to pending.
+function failedWithoutData(query: { data?: unknown; errorUpdateCount: number }) {
+  return query.data === undefined && query.errorUpdateCount > 0;
+}
+
 export function useBridgeHistory(slug: string, directionSlug: BridgeDirectionSlug) {
   const api = useApiClient();
 
@@ -116,6 +121,9 @@ export function useBridgeHistory(slug: string, directionSlug: BridgeDirectionSlu
   return {
     data,
     isLoading: operations.isPending && sync.isPending,
-    isError: operations.isError && sync.isError,
+    // Loaded sections that later fail keep the detail view with their section errors.
+    isError: failedWithoutData(operations) && failedWithoutData(sync),
+    isRetrying: operations.isFetching || sync.isFetching,
+    retry: () => Promise.all([operations.refetch(), sync.refetch()]),
   };
 }

@@ -34,6 +34,11 @@ export function useBridgeDashboard() {
         fetchHealthViaClient(api).catch(() => undefined),
       ]);
 
+      // Core data is unavailable only when both requests fail; one success still renders.
+      if (syncInstances === undefined && health === undefined) {
+        throw new Error("Bridge sync state and health are unavailable");
+      }
+
       const statuses = mapSyncInstancesToStatuses(syncInstances ?? []);
       const dashboard = buildDashboardData(statuses);
 
