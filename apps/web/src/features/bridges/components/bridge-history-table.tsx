@@ -138,7 +138,9 @@ export function BridgeHistoryTable({
                         <LifecycleBadge value={describeOutcome(op)} />
                       </TableCell>
                       {isMessage ? (
-                        <TableCell className="text-sm">{describeMessageType(op)}</TableCell>
+                        <TableCell className="text-sm">
+                          {op.message?.type ? describeMessageType(op) : UNKNOWN}
+                        </TableCell>
                       ) : (
                         <TableCell className="font-mono text-sm tabular-nums">
                           {row.amount ?? "—"}

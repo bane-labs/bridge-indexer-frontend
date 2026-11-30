@@ -8,6 +8,7 @@ import {
   recordedExecutableMessage,
   recordedImmediateDistribution,
   recordedTokenClaim,
+  syntheticAwaitingRelay,
   syntheticClaimableProven,
   syntheticFailedTargetMessage,
   syntheticStoreMessage,
@@ -141,7 +142,7 @@ test("verified claimability is labelled Claimable with its claimable transaction
   expect(field(outcome, "Made claimable in")).toHaveTextContent(
     syntheticClaimableProven.lifecycle!.claimable!.tx_hash!
   );
-  expect(field(outcome, "Outcome transaction")).toHaveTextContent("Unavailable");
+  expect(field(outcome, "Outcome transaction")).toHaveTextContent("None (not executed)");
 });
 
 test("an executable message read from the destination Store withholds the sender", async () => {
@@ -192,10 +193,12 @@ test("a committed execution with a failed target call is executed, with the fail
     "href",
     `https://xexplorer.neo.org/tx/${syntheticFailedTargetMessage.execution_tx_hash}`
   );
+  expect(field(section(dialog, /^Relay ·/), "Relay block")).toHaveTextContent("#7,646,490");
   const message = section(dialog, /^Message$/);
   expect(field(message, "Metadata source")).toHaveTextContent("source MessageSend on Neo N3");
+  expect(field(message, "Result requested")).toHaveTextContent("Yes");
   expect(field(message, "Metadata sender")).toHaveTextContent(
-    "0x1212000000000000000000000000000000000004"
+    "d237b0efebfde59633394c6ef04485c241ab2e62"
   );
 });
 
@@ -207,13 +210,43 @@ test("store messages show execution as not applicable rather than unknown", asyn
   expect(within(row).queryByText("Unknown")).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "View operation 15 details" }));
-  const execution = section(await screen.findByRole("dialog"), /^Execution ·/);
+  const dialog = await screen.findByRole("dialog");
+  const execution = section(dialog, /^Execution ·/);
   expect(field(execution, "Execution transaction")).toHaveTextContent("Not applicable");
+  expect(within(dialog).queryByText("Result requested")).not.toBeInTheDocument();
 });
 
 test("legacy responses keep the reported legacy columns", () => {
   renderTable(productionLegacyOperation);
   expect(screen.getByRole("columnheader", { name: "Backend Status" })).toBeInTheDocument();
   expect(screen.getByText("Completed (reported)")).toBeInTheDocument();
+  expect(screen.queryByRole("columnheader", { name: "Relay" })).not.toBeInTheDocument();
+});
+
+test("proven negatives read None, distinct from unknown and unavailable", async () => {
+  const dialog = await openDrawer(syntheticAwaitingRelay);
+  const relay = section(dialog, /^Relay ·/);
+  expect(field(relay, "Relay status")).toHaveTextContent("Awaiting relay");
+  for (const label of ["Relayed transaction", "Relay block", "Settled"]) {
+    expect(field(relay, label)).toHaveTextContent("None (not relayed)");
+  }
+  const outcome = section(dialog, /^Outcome ·/);
+  expect(field(outcome, "Outcome")).toHaveTextContent("Not executed");
+  expect(field(outcome, "Outcome transaction")).toHaveTextContent("None (not executed)");
+  expect(within(dialog).queryByText("Unknown")).not.toBeInTheDocument();
+});
+
+test("a page with any response lacking the projection uses the legacy layout", () => {
+  renderWithProviders(
+    <BridgeHistoryTable
+      rows={buildRows(
+        [recordedTokenClaim, { ...productionLegacyOperation, nonce: 107 }],
+        "deposit"
+      )}
+      sourceChain="neo_n3"
+      destinationChain="neo_x"
+    />
+  );
+  expect(screen.getByRole("columnheader", { name: "Backend Status" })).toBeInTheDocument();
   expect(screen.queryByRole("columnheader", { name: "Relay" })).not.toBeInTheDocument();
 });

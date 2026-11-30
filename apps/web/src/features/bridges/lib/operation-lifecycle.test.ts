@@ -158,7 +158,7 @@ test("message type labels", () => {
 
 test("only source MessageSend metadata provides a verified sender", () => {
   expect(verifiedMessageSender(syntheticFailedTargetMessage)).toBe(
-    "0x1212000000000000000000000000000000000004"
+    "d237b0efebfde59633394c6ef04485c241ab2e62"
   );
   const storeWithSender = {
     ...recordedExecutableMessage,

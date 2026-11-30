@@ -342,7 +342,12 @@ export const syntheticStoreMessage: BackendBridgeOperation = {
   ...recordedExecutableMessage,
   executionStatus: null,
   execution_tx_hash: null,
-  message: { ...recordedExecutableMessage.message, type: "store" },
+  // store_result is decoded only for executable messages.
+  message: {
+    ...recordedExecutableMessage.message,
+    type: "store",
+    metadata: { timestamp: 1794132302 },
+  },
   lifecycle: { ...recordedExecutableMessage.lifecycle, unknown: [] },
 };
 
@@ -358,9 +363,13 @@ export const syntheticResultMessage: BackendBridgeOperation = {
 
 const neoXExecutionTx = `0x${"e".repeat(64)}`;
 
+const neoXRelayTx = `0x${"5".repeat(64)}`;
+
 /**
  * Synthetic: an N3 → Neo X executable message read from its source MessageSend, executed on
- * Neo X with a failed target call (Neo X Execution payload shape).
+ * Neo X with a failed target call (Neo X Execution payload shape). The sender is an N3 script
+ * hash in little-endian hex, as the backend publishes it; metadata_hex is a placeholder and
+ * does not encode the decoded metadata.
  */
 export const syntheticFailedTargetMessage: BackendBridgeOperation = {
   bridge_type: "message",
@@ -376,17 +385,29 @@ export const syntheticFailedTargetMessage: BackendBridgeOperation = {
   status: "completed",
   settlementStatus: "settled",
   settledAt: "2026-11-08T10:05:00Z",
-  settlement_tx_hash: `0x${"5".repeat(64)}`,
+  settlement_tx_hash: neoXRelayTx,
   executionStatus: "executed",
   execution_tx_hash: neoXExecutionTx,
   message: {
     type: "execute",
     metadata_source: "source",
     metadata_hex: "0x01",
-    metadata: { timestamp: 1794132302, sender: "0x1212000000000000000000000000000000000004" },
+    metadata: {
+      timestamp: 1794132302,
+      sender: "d237b0efebfde59633394c6ef04485c241ab2e62",
+      store_result: true,
+    },
   },
   lifecycle: {
-    settlement: null,
+    settlement: {
+      kind: "event",
+      chain: "neo_x",
+      contract: "0x1212000000000000000000000000000000000004",
+      block_height: 7646490,
+      tx_hash: neoXRelayTx,
+      observed_at: "2026-11-08T10:05:00Z",
+      position: "0",
+    },
     distribution: null,
     claimable: null,
     claim: null,

@@ -130,6 +130,20 @@ const UNKNOWN = <span className="text-muted-foreground italic">Unknown</span>;
 const TARGET_RESULT = { true: "Succeeded", false: "Failed" } as const;
 const NOT_APPLICABLE = <span className="text-muted-foreground">Not applicable</span>;
 
+/** Unknown when absent, Not applicable when null, an explicit None when proven negative. */
+function projected(
+  status: string | null | undefined,
+  negative: { status: string; label: string },
+  value: React.ReactNode
+): React.ReactNode {
+  if (status === undefined) return UNKNOWN;
+  if (status === null) return NOT_APPLICABLE;
+  if (status === negative.status) {
+    return <span className="text-muted-foreground">None ({negative.label})</span>;
+  }
+  return value;
+}
+
 function evidenceBlock(evidence?: BackendLifecycleEvidence | null) {
   return evidence?.block_height === undefined
     ? undefined
@@ -147,15 +161,22 @@ function LifecycleSections({
   const evidence = op.lifecycle;
   const coverage = evidence?.coverage;
   const isMessage = op.bridge_type === "message";
-  const settlementKnown = op.settlementStatus !== undefined;
-  const executionKnown = op.executionStatus !== undefined;
+  const notRelayed = { status: "not_settled", label: "not relayed" };
+  const notExecuted = { status: "not_executed", label: "not executed" };
   const outcomeTx = (
-    <ExplorerValue
-      value={op.execution_tx_hash ?? undefined}
-      label={outcomeTransactionLabel(op).toLowerCase()}
-      chain={destinationChain}
-      kind="transaction"
-    />
+    <>
+      <ExplorerValue
+        value={op.execution_tx_hash ?? undefined}
+        label={outcomeTransactionLabel(op).toLowerCase()}
+        chain={destinationChain}
+        kind="transaction"
+      />
+      {op.execution_tx_hash && op.execution_tx_hash === op.settlement_tx_hash && (
+        <span className="text-muted-foreground mt-1 block text-xs">
+          Same transaction as the relay.
+        </span>
+      )}
+    </>
   );
   const success = targetCallSucceeded(evidence?.execution);
 
@@ -174,22 +195,26 @@ function LifecycleSections({
             <LifecycleBadge value={describeRelay(op)} />
           </Field>
           <Field label="Relayed transaction">
-            {settlementKnown ? (
+            {projected(
+              op.settlementStatus,
+              notRelayed,
               <ExplorerValue
                 value={op.settlement_tx_hash ?? undefined}
                 label="relayed transaction hash"
                 chain={destinationChain}
                 kind="transaction"
               />
-            ) : (
-              UNKNOWN
             )}
           </Field>
           <Field label="Relay block">
-            {settlementKnown ? evidenceBlock(evidence?.settlement) : UNKNOWN}
+            {projected(op.settlementStatus, notRelayed, evidenceBlock(evidence?.settlement))}
           </Field>
           <Field label="Settled">
-            {settlementKnown ? <TimeValue value={op.settledAt ?? undefined} /> : UNKNOWN}
+            {projected(
+              op.settlementStatus,
+              notRelayed,
+              op.settledAt ? <TimeValue value={op.settledAt} /> : undefined
+            )}
           </Field>
         </dl>
       </section>
@@ -208,12 +233,8 @@ function LifecycleSections({
             <LifecycleBadge value={describeOutcome(op)} />
           </Field>
           <Field label={outcomeTransactionLabel(op)}>
-            {op.executionStatus === null && NOT_APPLICABLE}
-            {op.executionStatus !== null && (executionKnown ? outcomeTx : UNKNOWN)}
+            {projected(op.executionStatus, notExecuted, outcomeTx)}
           </Field>
-          {op.execution_tx_hash && op.execution_tx_hash === op.settlement_tx_hash && (
-            <p className="text-muted-foreground text-xs">Same transaction as the relay.</p>
-          )}
           {isMessage && op.executionStatus === "executed" && (
             <Field label="Target call result">
               {success === undefined
