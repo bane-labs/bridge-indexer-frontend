@@ -613,7 +613,7 @@
             }
           },
           "pending": {
-            "description": "Deprecated: operations in the legacy pending status. It includes\noperations that arrived and await a claim or message execution, so it\nis not a relay measure; use directions[].relay.",
+            "description": "Deprecated: operations in the legacy pending status. It includes\noperations that already arrived, so it is not a relay measure; use\ndirections[].relay.",
             "type": "integer"
           },
           "status": {

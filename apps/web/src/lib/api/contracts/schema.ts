@@ -316,8 +316,8 @@ export interface components {
       directions?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionHealth"][];
       /**
        * @description Deprecated: operations in the legacy pending status. It includes
-       *     operations that arrived and await a claim or message execution, so it
-       *     is not a relay measure; use directions[].relay.
+       *     operations that already arrived, so it is not a relay measure; use
+       *     directions[].relay.
        */
       pending?: number;
       status?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus"];
