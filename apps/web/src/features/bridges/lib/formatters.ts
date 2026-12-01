@@ -60,6 +60,27 @@ export function formatTimestamp(iso: string | undefined, withYear = false): stri
 }
 
 /**
+ * Local time with year, zone label and the source's fractional seconds (up to milliseconds),
+ * for exact values such as contract deadlines. Anything unparsable is returned as reported.
+ */
+export function formatExactTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (isNaN(date.getTime())) return iso;
+  const fraction = Math.min(/\.(\d+)/.exec(iso)?.[1]?.length ?? 0, 3) as 0 | 1 | 2 | 3;
+  return date.toLocaleString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    ...(fraction > 0 && { fractionalSecondDigits: fraction as 1 | 2 | 3 }),
+    hour12: false,
+    timeZoneName: "short",
+  });
+}
+
+/**
  * Return a human-readable relative time string, e.g. "3 min ago".
  */
 export function relativeTime(iso: string | undefined, now = new Date()): string {

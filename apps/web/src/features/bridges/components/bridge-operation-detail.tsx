@@ -10,7 +10,13 @@ import {
   getExplorerContractUrl,
   getExplorerTxUrl,
 } from "../lib/bridge-explorer-links";
-import { formatNonce, formatTimestamp, getChainLabel, getDirectionLabel } from "../lib/formatters";
+import {
+  formatExactTimestamp,
+  formatNonce,
+  formatTimestamp,
+  getChainLabel,
+  getDirectionLabel,
+} from "../lib/formatters";
 import { formatHex, sameHex } from "../lib/hex";
 import {
   describeMessageType,
@@ -133,25 +139,85 @@ function TimeValue({ value }: { value?: string }) {
 
 const UNKNOWN = <span className="text-muted-foreground italic">Unknown</span>;
 
-/** The deadline the destination contract recorded at arrival (backend #55), as reported. */
-function ExecutionDeadline({ op }: { op: BackendBridgeOperation }) {
+const EXECUTION_WINDOW: Record<string, { title: string; detail: string; className: string }> = {
+  open: {
+    title: "Execution window open",
+    detail:
+      "Not executed yet. The destination contract accepts the execution at or before the deadline.",
+    className: "border-info/30 bg-info/5",
+  },
+  // Closed is final: neutral styling and no wording that suggests it can still run.
+  expired: {
+    title: "Execution window closed",
+    detail:
+      "Not executed before the deadline. The destination contract no longer accepts this execution.",
+    className: "bg-muted/40",
+  },
+  executed: {
+    title: "Executed",
+    detail: "The deadline does not change an execution that happened.",
+    className: "",
+  },
+  unknown: {
+    title: "Execution window state unknown",
+    detail: "The backend has not established whether the window is still open.",
+    className: "",
+  },
+};
+
+/** The backend's execution availability (backend #55) and the recorded deadline, exactly. */
+function ExecutionWindow({ op }: { op: BackendBridgeOperation }) {
+  const availability = op.executionAvailability;
   const deadline = op.executionDeadline;
-  if (deadline === null) return <span className="text-muted-foreground">Not applicable</span>;
-  if (deadline === undefined) return UNKNOWN;
+  if (availability === undefined) return null;
+  if (availability === "not_applicable" || deadline === null) {
+    return (
+      <dl>
+        <Field label="Execution deadline">{NOT_APPLICABLE}</Field>
+      </dl>
+    );
+  }
+  const state = Object.hasOwn(EXECUTION_WINDOW, availability)
+    ? EXECUTION_WINDOW[availability]!
+    : EXECUTION_WINDOW.unknown!;
   const source = op.lifecycle?.execution_deadline;
   return (
-    <span className="flex flex-col gap-0.5">
-      <time dateTime={deadline} title={deadline}>
-        {formatTimestamp(deadline, true)}
-      </time>
-      <span className="text-muted-foreground text-xs">
-        Recorded by the destination contract when the message arrived
-        {source?.method && `; read via ${source.method}`}
-        {source?.read_at && ` on ${formatTimestamp(source.read_at, true)}`}
-      </span>
-    </span>
+    <div
+      role="group"
+      aria-labelledby="execution-window"
+      className={`space-y-2 rounded-md border p-3 ${state.className}`}
+    >
+      <p id="execution-window" className="font-semibold">
+        {state.title}
+      </p>
+      <dl>
+        <Field label="Execution deadline">
+          {deadline === undefined ? (
+            UNKNOWN
+          ) : (
+            <span className="flex flex-col gap-0.5">
+              <time dateTime={deadline} title={deadline} className="font-medium">
+                {formatExactTimestamp(deadline)}
+              </time>
+              <span className="text-muted-foreground font-mono text-xs">
+                {/Z$/i.test(deadline) ? "UTC" : "As recorded"} {deadline}
+              </span>
+            </span>
+          )}
+        </Field>
+      </dl>
+      <p className="text-muted-foreground text-xs">{state.detail}</p>
+      {deadline !== undefined && (
+        <p className="text-muted-foreground text-xs">
+          Recorded by the destination contract when the message arrived
+          {source?.method && `; read via ${source.method}`}
+          {source?.read_at && ` on ${formatTimestamp(source.read_at, true)}`}.
+        </p>
+      )}
+    </div>
   );
 }
+
 const TARGET_RESULT = { true: "Succeeded", false: "Failed" } as const;
 const NOT_APPLICABLE = <span className="text-muted-foreground">Not applicable</span>;
 
@@ -253,6 +319,7 @@ function LifecycleSections({
             ? "Executed means the message bridge committed the execution; the target call result is reported separately."
             : "Distribution during the relay, or a later claim."}
         </p>
+        {isMessage && <ExecutionWindow op={op} />}
         <dl className="grid gap-4">
           <Field label={isMessage ? "Execution status" : "Outcome"}>
             <LifecycleBadge value={describeOutcome(op)} />
@@ -265,11 +332,6 @@ function LifecycleSections({
               {success === undefined
                 ? "Not reported as success or failure by this chain's Execution event"
                 : TARGET_RESULT[`${success}`]}
-            </Field>
-          )}
-          {isMessage && op.executionAvailability !== undefined && (
-            <Field label="Execution deadline">
-              <ExecutionDeadline op={op} />
             </Field>
           )}
           {!isMessage && evidence?.claimable && (
