@@ -7,16 +7,26 @@ import { URL as NodeURL } from "url";
 import { renderWithProviders, server } from "@/test";
 import {
   recordedN3ToNeoXMessage4,
+  recordedN3ToNeoXResultMessage1,
   recordedNeoXReturnData,
   recordedNeoXToN3Message2,
+  recordedNeoXToN3ResultMessage4,
   syntheticChunkedN3Result,
   syntheticEmptyNeoXResult,
   syntheticLargeNeoXResult,
+  syntheticMissingOriginal,
   syntheticNeoXCommittedFailure,
+  syntheticReconcilingLookup,
+  syntheticRepeatedResults,
+  syntheticUnprovenCoverageLookup,
   syntheticVoidN3Result,
   syntheticZeroN3Result,
 } from "@/test/fixtures/message-results";
-import { syntheticFailedTargetMessage } from "@/test/fixtures/operation-lifecycle";
+import {
+  recordedExecutableMessage,
+  syntheticFailedTargetMessage,
+  syntheticResultMessage,
+} from "@/test/fixtures/operation-lifecycle";
 
 import { buildRows } from "../lib/bridge-history-rows";
 
@@ -93,6 +103,10 @@ function field(scope: HTMLElement, label: string) {
 
 function resultBlock(dialog: HTMLElement) {
   return within(dialog).getByRole("group", { name: /^Execution result/ });
+}
+
+function resultMessages(dialog: HTMLElement) {
+  return within(dialog).getByRole("heading", { name: "Result messages" }).closest("section")!;
 }
 
 describe("execution results", () => {
@@ -224,12 +238,200 @@ describe("execution results", () => {
       "Target call failed; execution committed"
     );
   });
+});
 
+describe("result messages and navigation", () => {
   test("store_result is explained as storage that enables a separate send", async () => {
     const { user } = render(recordedN3ToNeoXMessage4);
     const value = field(await openDrawer(user), "Result storage requested (store_result)");
     expect(value).toHaveTextContent(/^Yes/);
     expect(value).toHaveTextContent("separate result-send transaction");
     expect(value).toHaveTextContent("Nothing is sent back automatically.");
+  });
+
+  test("same nonce, opposite directions: each link opens the exact operation and Back returns", async () => {
+    records = [recordedN3ToNeoXMessage4, recordedNeoXToN3ResultMessage4];
+    const { user } = render(recordedN3ToNeoXMessage4);
+    const dialog = await openDrawer(user);
+    const list = resultMessages(dialog);
+    expect(list).toHaveTextContent(
+      "1 result message; the list is complete through Neo X block #8,467,214."
+    );
+    const item = within(list).getByRole("listitem");
+    expect(item).toHaveTextContent("Neo X → Neo N3 message 4");
+    expect(within(item).getByText("Relayed")).toBeInTheDocument();
+
+    await user.click(within(item).getByRole("button", { name: "View result message 4" }));
+    expect(requests).toEqual(["4?bridge_type=message&direction=withdrawal"]);
+    const title = await within(dialog).findByRole("heading", { name: "Message 4" });
+    expect(title).toHaveFocus();
+    expect(dialog).toHaveTextContent("message bridge · Neo X → Neo N3");
+    // A result message is final once relayed and links to its original by identity.
+    expect(field(dialog, "Execution transaction")).toHaveTextContent("Not applicable");
+    expect(within(dialog).queryByRole("heading", { name: "Result messages" })).toBeNull();
+    await user.click(
+      within(field(dialog, "Original executable message")).getByRole("button", {
+        name: "View original: Neo N3 → Neo X message 4",
+      })
+    );
+    expect(requests.at(-1)).toBe("4?bridge_type=message&direction=deposit");
+    await within(dialog).findByRole("heading", { name: "Message 4" });
+    expect(dialog).toHaveTextContent("message bridge · Neo N3 → Neo X");
+
+    // Same nonce, so the Back label names the direction.
+    await user.click(
+      within(dialog).getByRole("button", { name: "← Back to Neo X → Neo N3 message 4" })
+    );
+    await user.click(within(dialog).getByRole("button", { name: "← Back to operation 4" }));
+    expect(within(dialog).getByRole("heading", { name: "Operation 4" })).toHaveFocus();
+    expect(resultMessages(dialog)).toBeInTheDocument();
+  });
+
+  test("N3 → Neo X result message 1 links to Neo X → N3 message 2 (recorded relation)", async () => {
+    records = [recordedNeoXToN3Message2];
+    const { user } = render(recordedN3ToNeoXResultMessage1);
+    const dialog = await openDrawer(user);
+    await user.click(
+      within(dialog).getByRole("button", { name: "View original: Neo X → Neo N3 message 2" })
+    );
+    expect(requests).toEqual(["2?bridge_type=message&direction=withdrawal"]);
+    expect(
+      await within(dialog).findByRole("group", { name: "Execution result · Neo N3" })
+    ).toBeVisible();
+  });
+
+  test("repeated result messages each keep their own relay status; missing records get no link", async () => {
+    const { user } = render(syntheticRepeatedResults);
+    const list = resultMessages(await openDrawer(user));
+    const [first, second, third] = within(list).getAllByRole("listitem");
+    expect(first).toHaveTextContent("Neo X → Neo N3 message 9");
+    expect(within(first!).getByText("Relayed")).toBeInTheDocument();
+    expect(within(first!).getByRole("button", { name: "View result message 9" })).toBeEnabled();
+    expect(second).toHaveTextContent("message 10");
+    expect(within(second!).getByText("Awaiting relay")).toBeInTheDocument();
+    expect(third).toHaveTextContent("message 11");
+    expect(within(third!).getByText("Unknown")).toBeInTheDocument();
+    expect(within(third!).queryByRole("button")).toBeNull();
+    expect(third).toHaveTextContent("No operation record stored");
+    // The original's relay and execution are unchanged by its results' relay.
+    expect(list).toHaveTextContent("3 result messages; the list is complete");
+  });
+
+  test("a complete empty lookup says none was observed through the covered height", async () => {
+    const { user } = render(syntheticNeoXCommittedFailure);
+    const list = resultMessages(await openDrawer(user));
+    expect(list).toHaveTextContent("No result messages observed through Neo X block #8,467,214.");
+    expect(list).toHaveTextContent("nothing sends one automatically, so none is outstanding work");
+    expect(within(list).queryByRole("listitem")).toBeNull();
+  });
+
+  test.each([
+    [
+      syntheticReconcilingLookup,
+      "result message index is being reconciled with the stored records",
+      "None found so far.",
+    ],
+    [
+      syntheticUnprovenCoverageLookup,
+      "neo_x coverage not proven: historical recovery not handed off to live indexing",
+      "Found so far:",
+    ],
+  ])(
+    "an incomplete lookup is not an empty list and shows the backend reason as text (%#)",
+    async (op, reason, found) => {
+      const { user } = render(op);
+      const list = resultMessages(await openDrawer(user));
+      expect(list).toHaveTextContent(
+        "The lookup is incomplete, so result messages may be missing."
+      );
+      expect(list).toHaveTextContent(found);
+      expect(list).toHaveTextContent(`Backend: ${reason}`);
+      expect(list).not.toHaveTextContent("No result messages observed");
+    }
+  );
+
+  test("an unknown direction or lookup state is shown neutrally, without links", async () => {
+    const op = {
+      ...syntheticRepeatedResults,
+      message: {
+        ...syntheticRepeatedResults.message,
+        result_messages: {
+          searched_chain: "neo_x" as const,
+          items: [
+            { direction: "sideways" as "deposit", nonce: 9, found: true },
+            { direction: "sideways" as "deposit", nonce: 9, found: true },
+          ],
+        },
+      },
+    };
+    const { user } = render(op);
+    const list = resultMessages(await openDrawer(user));
+    expect(list).toHaveTextContent("The backend did not report whether this list is complete.");
+    expect(list).not.toHaveTextContent(/No result messages observed|lookup is incomplete/);
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(within(item).queryByRole("button")).toBeNull();
+      expect(item).toHaveTextContent("Not linked in this response");
+    }
+  });
+
+  test("a missing original is named without a link", async () => {
+    const { user } = render(syntheticMissingOriginal);
+    const value = field(await openDrawer(user), "Original executable message");
+    expect(value).toHaveTextContent("Neo N3 → Neo X message 30 · no operation record stored");
+    expect(within(value).queryByRole("button")).toBeNull();
+  });
+
+  test("a record that disappears or answers for another identity is shown as missing", async () => {
+    // The backend reports the item found, but the exact lookup returns another direction.
+    records = [{ ...recordedNeoXToN3ResultMessage4, direction: "deposit" }];
+    const { user } = render(recordedN3ToNeoXMessage4);
+    const dialog = await openDrawer(user);
+    await user.click(within(dialog).getByRole("button", { name: "View result message 4" }));
+    expect(
+      await within(dialog).findByText("No operation record is stored for Neo X → Neo N3 message 4.")
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "← Back to operation 4" })).toBeEnabled();
+  });
+
+  test("a failed lookup can be retried", async () => {
+    server.use(rest.get("*/operations/:nonce", (_req, res, ctx) => res.once(ctx.status(500))));
+    records = [recordedNeoXToN3ResultMessage4];
+    const { user } = render(recordedN3ToNeoXMessage4);
+    const dialog = await openDrawer(user);
+    await user.click(within(dialog).getByRole("button", { name: "View result message 4" }));
+    const alert = await within(dialog).findByRole("alert", {}, { timeout: 10000 });
+    expect(alert).toHaveTextContent("Could not load message 4.");
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await within(dialog).findByText("Original executable message")).toBeInTheDocument();
+  });
+
+  test("keyboard: Enter opens the related message and Back, focus follows", async () => {
+    records = [recordedNeoXToN3ResultMessage4];
+    const { user } = render(recordedN3ToNeoXMessage4);
+    const dialog = await openDrawer(user);
+    within(dialog).getByRole("button", { name: "View result message 4" }).focus();
+    await user.keyboard("{Enter}");
+    expect(await within(dialog).findByRole("heading", { name: "Message 4" })).toHaveFocus();
+    await user.tab();
+    expect(within(dialog).getByRole("button", { name: "← Back to operation 4" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(within(dialog).getByRole("heading", { name: "Operation 4" })).toHaveFocus();
+  });
+
+  test("older responses show relationships as unavailable, never as empty or missing work", async () => {
+    const executed = { ...recordedExecutableMessage, executionStatus: "executed" as const };
+    const first = render(executed);
+    const list = resultMessages(await openDrawer(first.user));
+    expect(list).toHaveTextContent("Result message links are not available in this response.");
+    expect(list).not.toHaveTextContent("No result messages observed");
+    first.unmount();
+
+    const second = render(syntheticResultMessage);
+    const value = field(await openDrawer(second.user), "Original executable message");
+    expect(value).toHaveTextContent("Not linked in this response");
+    expect(within(value).queryByRole("button")).toBeNull();
+    expect(requests).toEqual([]);
   });
 });

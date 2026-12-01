@@ -1,10 +1,17 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@atlas/ui";
 
+import { useApiClient } from "@/lib/api/hooks";
+
+import {
+  fetchMessageOperationViaClient,
+  type MessageIdentity,
+} from "../lib/backend-bridge-operations";
 import {
   getExplorerAddressUrl,
   getExplorerContractUrl,
@@ -367,7 +374,15 @@ function LifecycleSections({
   );
 }
 
-function MessageSection({ op, sourceChain }: { op: BackendBridgeOperation; sourceChain: ChainId }) {
+function MessageSection({
+  op,
+  sourceChain,
+  onOpenMessage,
+}: {
+  op: BackendBridgeOperation;
+  sourceChain: ChainId;
+  onOpenMessage: (identity: MessageIdentity) => void;
+}) {
   const message = op.message;
   const source = message?.metadata_source;
   const provenance = {
@@ -411,6 +426,11 @@ function MessageSection({ op, sourceChain }: { op: BackendBridgeOperation; sourc
         )}
         {metadata?.related_message_nonce !== undefined && (
           <Field label="Result for message nonce">{metadata.related_message_nonce}</Field>
+        )}
+        {message?.type === "return" && (
+          <Field label="Original executable message">
+            <RelatedMessage related={message.related_message} onOpenMessage={onOpenMessage} />
+          </Field>
         )}
         <Field label="Encoded metadata (hex, not the message payload)">
           <Copyable value={message?.metadata_hex} label="encoded metadata" />
@@ -551,6 +571,158 @@ function ExecutionResult({ op }: { op: BackendBridgeOperation }) {
   );
 }
 
+function MessageLink({
+  identity,
+  label,
+  onOpenMessage,
+}: {
+  identity: MessageIdentity;
+  label: string;
+  onOpenMessage: (identity: MessageIdentity) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="text-primary underline-offset-4 hover:underline"
+      onClick={() => onOpenMessage(identity)}
+    >
+      {label}
+    </button>
+  );
+}
+
+/** The original executable message of a result message, by its exact identity. */
+function RelatedMessage({
+  related,
+  onOpenMessage,
+}: {
+  related?: { direction?: MessageIdentity["direction"]; nonce?: number; found?: boolean };
+  onOpenMessage: (identity: MessageIdentity) => void;
+}) {
+  const identity = messageIdentity(related?.direction, related?.nonce);
+  if (!related || !identity) {
+    return <span className="text-muted-foreground">Not linked in this response</span>;
+  }
+  const name = `${messageDirectionLabel(identity.direction)} message ${formatNonce(identity.nonce)}`;
+  return related.found ? (
+    <MessageLink
+      identity={identity}
+      label={`View original: ${name}`}
+      onOpenMessage={onOpenMessage}
+    />
+  ) : (
+    <span>
+      {name} <span className="text-muted-foreground">· no operation record stored</span>
+    </span>
+  );
+}
+
+const RESULT_RELAY = {
+  settled: { label: "Relayed", tone: "success" },
+  not_settled: { label: "Awaiting relay", tone: "info" },
+} as const;
+
+/** Result messages sent back for an executable message, each with its own relay status. */
+function ResultMessagesSection({
+  op,
+  onOpenMessage,
+}: {
+  op: BackendBridgeOperation;
+  onOpenMessage: (identity: MessageIdentity) => void;
+}) {
+  const type = op.message?.type;
+  const lookup = op.message?.result_messages;
+  // Store-only and result messages execute nothing, so nothing can answer them.
+  if (type === "store" || type === "return" || (!lookup && type !== "execute")) return null;
+  const items = lookup?.items ?? [];
+  const chain = lookup?.searched_chain
+    ? getChainLabel(lookup.searched_chain)
+    : "the executing chain";
+  let summary: string;
+  if (lookup?.lookup === "complete") {
+    const through =
+      lookup.searched_through === undefined
+        ? ""
+        : ` through ${chain} block #${formatNonce(lookup.searched_through)}`;
+    summary =
+      items.length === 0
+        ? `No result messages observed${through}.`
+        : `${items.length} result message${items.length === 1 ? "" : "s"}; the list is complete${through}.`;
+  } else if (lookup?.lookup === "incomplete") {
+    summary = `The lookup is incomplete, so result messages may be missing. ${
+      items.length === 0 ? "None found so far." : "Found so far:"
+    }`;
+  } else {
+    summary = "The backend did not report whether this list is complete.";
+  }
+  return (
+    <section aria-labelledby="operation-result-messages" className="space-y-3 border-t pt-5">
+      <h3 id="operation-result-messages" className="font-semibold">
+        Result messages
+      </h3>
+      <p className="text-muted-foreground text-xs">
+        A result message is a separate message that sends a stored execution result back. Anyone can
+        send one, possibly more than once; nothing sends one automatically, so none is outstanding
+        work.
+      </p>
+      {lookup ? (
+        <>
+          <p>{summary}</p>
+          {lookup.lookup !== "complete" && lookup.lookup_reason && (
+            <p className="text-muted-foreground text-xs">Backend: {lookup.lookup_reason}</p>
+          )}
+          {items.length > 0 && (
+            <ul className="space-y-2">
+              {items.map((item, index) => {
+                const identity = messageIdentity(item.direction, item.nonce);
+                const relay = item.settlementStatus
+                  ? RESULT_RELAY[item.settlementStatus]
+                  : ({ label: "Unknown", tone: "unknown" } as const);
+                const name = identity
+                  ? `${messageDirectionLabel(identity.direction)} message ${formatNonce(identity.nonce)}`
+                  : "Result message";
+                return (
+                  <li
+                    key={`${item.direction}-${item.nonce}-${index}`}
+                    className="space-y-1 rounded-md border px-3 py-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{name}</span>
+                      <LifecycleBadge value={relay} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                      {item.settledAt && (
+                        <span className="text-muted-foreground">
+                          <TimeValue value={item.settledAt} />
+                        </span>
+                      )}
+                      {identity && item.found ? (
+                        <MessageLink
+                          identity={identity}
+                          label={`View result message ${formatNonce(identity.nonce)}`}
+                          onOpenMessage={onOpenMessage}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {identity ? "No operation record stored" : "Not linked in this response"}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      ) : (
+        <p className="text-muted-foreground">
+          Result message links are not available in this response.
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** The MessageSend `message` argument: absent means not indexed, "0x" an observed empty message. */
 function RawMessageSection({ op }: { op: BackendBridgeOperation }) {
   const raw = op.message?.raw_hex;
@@ -623,8 +795,6 @@ export function BridgeOperationDetail({
   onClose,
   returnFocus,
 }: BridgeOperationDetailProps) {
-  const op = row?.operation;
-  const lifecycle = op ? hasLifecycle(op) : false;
   return (
     <Sheet
       open={row !== null}
@@ -640,170 +810,304 @@ export function BridgeOperationDetail({
           returnFocus();
         }}
       >
-        <SheetHeader className="border-b pr-12">
-          <SheetTitle>Operation {row ? formatNonce(row.nonce) : "details"}</SheetTitle>
-          <SheetDescription>
-            {op
-              ? `${op.bridge_type} bridge · ${getDirectionLabel(sourceChain, destinationChain)}`
-              : "Bridge operation details"}
-          </SheetDescription>
-        </SheetHeader>
-        {op && (
-          <div className="space-y-7 p-4 pb-10">
-            <section aria-labelledby="operation-identity" className="space-y-3">
-              <h3 id="operation-identity" className="font-semibold">
-                Operation identity
-              </h3>
-              <dl className="grid gap-4 sm:grid-cols-2">
-                <Field label="Bridge type">{op.bridge_type}</Field>
-                <Field label="Nonce">{formatNonce(op.nonce)}</Field>
-                <Field label="Direction">{getDirectionLabel(sourceChain, destinationChain)}</Field>
-                <Field label="Root">
-                  <Copyable value={formatStateRoot(op.root)} label="root" />
-                </Field>
-                {op.bridge_type !== "message" && (
-                  <>
-                    <Field label="Amount">
-                      {op.amount ? <OperationAmount operation={op} /> : undefined}
-                    </Field>
-                    <Field label="Amount (as reported)">{op.amount || undefined}</Field>
-                  </>
-                )}
-                {op.bridge_type === "token" && (
-                  <Field label="Token symbol">{op.token_symbol}</Field>
-                )}
-              </dl>
-            </section>
-
-            <section aria-labelledby="operation-source" className="space-y-3 border-t pt-5">
-              <h3 id="operation-source" className="font-semibold">
-                Source · {getChainLabel(sourceChain)}
-              </h3>
-              <dl className="grid gap-4">
-                <Field label="Sender">
-                  <ExplorerValue
-                    value={op.from_address}
-                    label="sender address"
-                    chain={sourceChain}
-                    kind="address"
-                  />
-                </Field>
-                <Field label="Transaction">
-                  <ExplorerValue
-                    value={op.source_tx_hash}
-                    label="source transaction hash"
-                    chain={sourceChain}
-                    kind="transaction"
-                  />
-                </Field>
-                <Field label="Block">
-                  {op.source_block_height === undefined
-                    ? undefined
-                    : `#${formatNonce(op.source_block_height)}`}
-                </Field>
-                <Field label="Source timestamp">
-                  <TimeValue value={op.timestamp} />
-                </Field>
-                {op.bridge_type === "token" && (
-                  <Field label="Source token contract">
-                    <ExplorerValue
-                      value={op.token_contract}
-                      label="source token contract"
-                      chain={sourceChain}
-                      kind="contract"
-                    />
-                  </Field>
-                )}
-              </dl>
-            </section>
-
-            <section aria-labelledby="operation-destination" className="space-y-3 border-t pt-5">
-              <h3 id="operation-destination" className="font-semibold">
-                Destination · {getChainLabel(destinationChain)}
-              </h3>
-              {!lifecycle && (
-                <p className="text-muted-foreground text-xs">
-                  Destination transaction and legacy completion time are reported by the backend;
-                  they do not independently establish execution, distribution, or a claim.
-                </p>
-              )}
-              <dl className="grid gap-4">
-                <Field label="Recipient">
-                  <ExplorerValue
-                    value={op.to_address}
-                    label="recipient address"
-                    chain={destinationChain}
-                    kind="address"
-                  />
-                </Field>
-                {!lifecycle && (
-                  <>
-                    <Field label="Transaction">
-                      <ExplorerValue
-                        value={op.dest_tx_hash}
-                        label="destination transaction hash"
-                        chain={destinationChain}
-                        kind="transaction"
-                      />
-                    </Field>
-                    <Field label="Block">
-                      {op.dest_block_height === undefined
-                        ? undefined
-                        : `#${formatNonce(op.dest_block_height)}`}
-                    </Field>
-                    <Field label="Completion timestamp (legacy)">
-                      <TimeValue value={op.completion_timestamp} />
-                    </Field>
-                  </>
-                )}
-                {!lifecycle && op.claim_tx_hash && (
-                  <Field label="Claim transaction">
-                    <ExplorerValue
-                      value={op.claim_tx_hash}
-                      label="claim transaction hash"
-                      chain={destinationChain}
-                      kind="transaction"
-                    />
-                  </Field>
-                )}
-                {op.bridge_type === "token" && (
-                  <Field label="Destination token contract">
-                    <ExplorerValue
-                      value={op.dest_token_contract}
-                      label="destination token contract"
-                      chain={destinationChain}
-                      kind="contract"
-                    />
-                  </Field>
-                )}
-              </dl>
-            </section>
-
-            {lifecycle && <LifecycleSections op={op} destinationChain={destinationChain} />}
-
-            {lifecycle && op.bridge_type === "message" && (
-              <>
-                <MessageSection op={op} sourceChain={sourceChain} />
-                <RawMessageSection op={op} />
-              </>
-            )}
-
-            {!lifecycle && op.bridge_type === "message" && (
-              <section aria-labelledby="operation-message" className="space-y-3 border-t pt-5">
-                <h3 id="operation-message" className="font-semibold">
-                  Message
-                </h3>
-                <dl className="grid gap-4">
-                  <Field label="Message type">{op.amb_message_type?.replaceAll("_", " ")}</Field>
-                  <Field label="On-chain metadata sender" />
-                  <Field label="On-chain metadata timestamp" />
-                  <Field label="Raw message hex" />
-                </dl>
-              </section>
-            )}
-          </div>
+        {row ? (
+          <OperationTrail
+            key={row.id}
+            row={row}
+            sourceChain={sourceChain}
+            destinationChain={destinationChain}
+          />
+        ) : (
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle>Operation details</SheetTitle>
+            <SheetDescription>Bridge operation details</SheetDescription>
+          </SheetHeader>
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+const MESSAGE_CHAINS: Record<MessageIdentity["direction"], readonly [ChainId, ChainId]> = {
+  deposit: ["neo_n3", "neo_x"],
+  withdrawal: ["neo_x", "neo_n3"],
+};
+
+function messageDirectionLabel(direction: MessageIdentity["direction"]) {
+  return getDirectionLabel(...MESSAGE_CHAINS[direction]);
+}
+
+/** An exact message identity, or none for a direction this frontend does not know. */
+function messageIdentity(direction?: string, nonce?: number): MessageIdentity | undefined {
+  return direction !== undefined && Object.hasOwn(MESSAGE_CHAINS, direction) && nonce !== undefined
+    ? { direction: direction as MessageIdentity["direction"], nonce }
+    : undefined;
+}
+
+/**
+ * The selected row, or a related message opened from it by exact identity (backend PR #58).
+ * Back returns along the trail; focus moves to the title on every step.
+ */
+function OperationTrail({
+  row,
+  sourceChain,
+  destinationChain,
+}: {
+  row: BridgeOperationHistoryRow;
+  sourceChain: ChainId;
+  destinationChain: ChainId;
+}) {
+  const api = useApiClient();
+  const [trail, setTrail] = useState<MessageIdentity[]>([]);
+  const current = trail.at(-1);
+  const related = useQuery({
+    queryKey: ["message-operation", current?.direction, current?.nonce],
+    queryFn: () => fetchMessageOperationViaClient(api, current!),
+    enabled: current !== undefined,
+    retry: false,
+    staleTime: 30000,
+  });
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) titleRef.current?.focus();
+  }, [trail.length]);
+  const go = (next: MessageIdentity[]) => {
+    moved.current = true;
+    setTrail(next);
+  };
+  const openMessage = (identity: MessageIdentity) => go([...trail, identity]);
+
+  const previous = trail.at(-2);
+  const op = current ? (related.data ?? undefined) : row.operation;
+  const [src, dst] = current ? MESSAGE_CHAINS[current.direction] : [sourceChain, destinationChain];
+  const nonce = current ? current.nonce : row.nonce;
+  let status: React.ReactNode;
+  if (current && related.isPending)
+    status = <p role="status">Loading message {formatNonce(nonce)}…</p>;
+  else if (current && related.isError) {
+    status = (
+      <p role="alert">
+        Could not load message {formatNonce(nonce)}.{" "}
+        <button
+          type="button"
+          className="text-primary underline underline-offset-4"
+          onClick={() => void related.refetch()}
+        >
+          Retry
+        </button>
+      </p>
+    );
+  } else if (current && related.data === null) {
+    status = (
+      <p role="status">
+        No operation record is stored for {messageDirectionLabel(current.direction)} message{" "}
+        {formatNonce(nonce)}.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <SheetHeader className="border-b pr-12">
+        <SheetTitle ref={titleRef} tabIndex={-1} className="outline-none">
+          {current ? "Message" : "Operation"} {formatNonce(nonce)}
+        </SheetTitle>
+        <SheetDescription>
+          {`${op?.bridge_type ?? "message"} bridge · ${getDirectionLabel(src, dst)}`}
+        </SheetDescription>
+      </SheetHeader>
+      {current && (
+        <div className="border-b px-4 py-2">
+          <button
+            type="button"
+            className="text-primary text-sm underline-offset-4 hover:underline"
+            onClick={() => go(trail.slice(0, -1))}
+          >
+            ← Back to{" "}
+            {previous
+              ? `${messageDirectionLabel(previous.direction)} message ${formatNonce(previous.nonce)}`
+              : `operation ${formatNonce(row.nonce)}`}
+          </button>
+        </div>
+      )}
+      {status && <div className="p-4">{status}</div>}
+      {op && (
+        <OperationBody
+          op={op}
+          sourceChain={src}
+          destinationChain={dst}
+          onOpenMessage={openMessage}
+        />
+      )}
+    </>
+  );
+}
+
+function OperationBody({
+  op,
+  sourceChain,
+  destinationChain,
+  onOpenMessage,
+}: {
+  op: BackendBridgeOperation;
+  sourceChain: ChainId;
+  destinationChain: ChainId;
+  onOpenMessage: (identity: MessageIdentity) => void;
+}) {
+  const lifecycle = hasLifecycle(op);
+  return (
+    <div className="space-y-7 p-4 pb-10">
+      <section aria-labelledby="operation-identity" className="space-y-3">
+        <h3 id="operation-identity" className="font-semibold">
+          Operation identity
+        </h3>
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Field label="Bridge type">{op.bridge_type}</Field>
+          <Field label="Nonce">{formatNonce(op.nonce)}</Field>
+          <Field label="Direction">{getDirectionLabel(sourceChain, destinationChain)}</Field>
+          <Field label="Root">
+            <Copyable value={formatStateRoot(op.root)} label="root" />
+          </Field>
+          {op.bridge_type !== "message" && (
+            <>
+              <Field label="Amount">
+                {op.amount ? <OperationAmount operation={op} /> : undefined}
+              </Field>
+              <Field label="Amount (as reported)">{op.amount || undefined}</Field>
+            </>
+          )}
+          {op.bridge_type === "token" && <Field label="Token symbol">{op.token_symbol}</Field>}
+        </dl>
+      </section>
+
+      <section aria-labelledby="operation-source" className="space-y-3 border-t pt-5">
+        <h3 id="operation-source" className="font-semibold">
+          Source · {getChainLabel(sourceChain)}
+        </h3>
+        <dl className="grid gap-4">
+          <Field label="Sender">
+            <ExplorerValue
+              value={op.from_address}
+              label="sender address"
+              chain={sourceChain}
+              kind="address"
+            />
+          </Field>
+          <Field label="Transaction">
+            <ExplorerValue
+              value={op.source_tx_hash}
+              label="source transaction hash"
+              chain={sourceChain}
+              kind="transaction"
+            />
+          </Field>
+          <Field label="Block">
+            {op.source_block_height === undefined
+              ? undefined
+              : `#${formatNonce(op.source_block_height)}`}
+          </Field>
+          <Field label="Source timestamp">
+            <TimeValue value={op.timestamp} />
+          </Field>
+          {op.bridge_type === "token" && (
+            <Field label="Source token contract">
+              <ExplorerValue
+                value={op.token_contract}
+                label="source token contract"
+                chain={sourceChain}
+                kind="contract"
+              />
+            </Field>
+          )}
+        </dl>
+      </section>
+
+      <section aria-labelledby="operation-destination" className="space-y-3 border-t pt-5">
+        <h3 id="operation-destination" className="font-semibold">
+          Destination · {getChainLabel(destinationChain)}
+        </h3>
+        {!lifecycle && (
+          <p className="text-muted-foreground text-xs">
+            Destination transaction and legacy completion time are reported by the backend; they do
+            not independently establish execution, distribution, or a claim.
+          </p>
+        )}
+        <dl className="grid gap-4">
+          <Field label="Recipient">
+            <ExplorerValue
+              value={op.to_address}
+              label="recipient address"
+              chain={destinationChain}
+              kind="address"
+            />
+          </Field>
+          {!lifecycle && (
+            <>
+              <Field label="Transaction">
+                <ExplorerValue
+                  value={op.dest_tx_hash}
+                  label="destination transaction hash"
+                  chain={destinationChain}
+                  kind="transaction"
+                />
+              </Field>
+              <Field label="Block">
+                {op.dest_block_height === undefined
+                  ? undefined
+                  : `#${formatNonce(op.dest_block_height)}`}
+              </Field>
+              <Field label="Completion timestamp (legacy)">
+                <TimeValue value={op.completion_timestamp} />
+              </Field>
+            </>
+          )}
+          {!lifecycle && op.claim_tx_hash && (
+            <Field label="Claim transaction">
+              <ExplorerValue
+                value={op.claim_tx_hash}
+                label="claim transaction hash"
+                chain={destinationChain}
+                kind="transaction"
+              />
+            </Field>
+          )}
+          {op.bridge_type === "token" && (
+            <Field label="Destination token contract">
+              <ExplorerValue
+                value={op.dest_token_contract}
+                label="destination token contract"
+                chain={destinationChain}
+                kind="contract"
+              />
+            </Field>
+          )}
+        </dl>
+      </section>
+
+      {lifecycle && <LifecycleSections op={op} destinationChain={destinationChain} />}
+
+      {lifecycle && op.bridge_type === "message" && (
+        <>
+          <MessageSection op={op} sourceChain={sourceChain} onOpenMessage={onOpenMessage} />
+          <ResultMessagesSection op={op} onOpenMessage={onOpenMessage} />
+          <RawMessageSection op={op} />
+        </>
+      )}
+
+      {!lifecycle && op.bridge_type === "message" && (
+        <section aria-labelledby="operation-message" className="space-y-3 border-t pt-5">
+          <h3 id="operation-message" className="font-semibold">
+            Message
+          </h3>
+          <dl className="grid gap-4">
+            <Field label="Message type">{op.amb_message_type?.replaceAll("_", " ")}</Field>
+            <Field label="On-chain metadata sender" />
+            <Field label="On-chain metadata timestamp" />
+            <Field label="Raw message hex" />
+          </dl>
+        </section>
+      )}
+    </div>
   );
 }
