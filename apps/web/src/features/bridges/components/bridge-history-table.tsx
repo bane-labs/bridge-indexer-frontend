@@ -123,7 +123,7 @@ export function BridgeHistoryTable({
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Relayed Tx</TableHead>
                   <TableHead>{isMessage ? "Execution Tx" : "Outcome Tx"}</TableHead>
-                  <TableHead className="text-right">Settled</TableHead>
+                  <TableHead>Settled</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -177,7 +177,7 @@ export function BridgeHistoryTable({
                           />
                         )}
                       </TableCell>
-                      <TableCell className="text-right whitespace-nowrap">
+                      <TableCell className="whitespace-nowrap">
                         <SettledCell op={op} />
                       </TableCell>
                     </TableRow>
@@ -196,7 +196,7 @@ export function BridgeHistoryTable({
                   <TableHead>Root</TableHead>
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Dest Tx</TableHead>
-                  <TableHead className="text-right">Completion (legacy)</TableHead>
+                  <TableHead>Completion (legacy)</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -233,7 +233,7 @@ export function BridgeHistoryTable({
                       <TableCell>
                         <TxLinkCell txHash={row.destinationTxHash} chainId={destinationChain} />
                       </TableCell>
-                      <TableCell className="text-right whitespace-nowrap">
+                      <TableCell className="whitespace-nowrap">
                         {row.completionTimestamp ? (
                           <time
                             dateTime={row.completionTimestamp}

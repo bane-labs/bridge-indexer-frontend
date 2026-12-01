@@ -86,3 +86,39 @@ test("a missing amount reads as unavailable", async () => {
   expect(cell).toHaveTextContent(/^—$/);
   expect(detail).toHaveTextContent(/^Unavailable$/);
 });
+
+test.each([
+  [
+    "lifecycle",
+    {
+      ...gasWithdrawal,
+      settlementStatus: "settled",
+      settledAt: "2026-11-19T10:00:00Z",
+      lifecycle: { coverage: { chain: "neo_n3", proven: false } },
+    },
+    "Settled",
+  ],
+  [
+    "legacy",
+    { ...gasWithdrawal, completion_timestamp: "2026-11-19T10:00:00Z" },
+    "Completion (legacy)",
+  ],
+] as const)("%s history left-aligns times and right-aligns amounts", (_, op, timeHeading) => {
+  renderWithProviders(
+    <BridgeHistoryTable
+      rows={buildRows([op as BackendBridgeOperation], op.direction)}
+      sourceChain={op.source_chain}
+      destinationChain={op.destination_chain}
+    />
+  );
+  const cellOf = (name: string) => {
+    const header = screen.getByRole("columnheader", { name });
+    const column = Array.from(header.parentElement!.children).indexOf(header);
+    return [header, screen.getAllByRole("row")[1]!.children[column] as HTMLElement];
+  };
+  const [timeHeader, timeCell] = cellOf(timeHeading);
+  expect(timeHeader).not.toHaveClass("text-right");
+  expect(timeCell).not.toHaveClass("text-right");
+  expect(timeCell!.querySelector("time")).toHaveAttribute("dateTime", "2026-11-19T10:00:00Z");
+  for (const element of cellOf("Amount")) expect(element).toHaveClass("text-right");
+});
