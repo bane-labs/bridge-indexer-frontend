@@ -386,3 +386,12 @@ describe("raw message", () => {
     expect(field(raw, "Event position")).toHaveTextContent("Unavailable");
   });
 });
+
+test("a long outcome note stays visible and wraps instead of widening the column", () => {
+  renderTable(recordedClaimableUnknown);
+  const note = within(screen.getByRole("table")).getByText(
+    "Made claimable at relay; claim not verified"
+  );
+  expect(note).toBeVisible();
+  expect(note).toHaveClass("whitespace-normal", "max-w-48", "text-xs");
+});

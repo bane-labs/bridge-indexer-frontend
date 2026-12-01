@@ -8,7 +8,11 @@ export function LifecycleBadge({ value }: { value: LifecycleLabel }) {
     return (
       <span className="inline-flex flex-col">
         <span className="text-muted-foreground text-sm italic">Unknown</span>
-        {value.note && <span className="text-muted-foreground text-xs">{value.note}</span>}
+        {value.note && (
+          <span className="text-muted-foreground max-w-48 text-xs whitespace-normal">
+            {value.note}
+          </span>
+        )}
       </span>
     );
   }
@@ -17,7 +21,12 @@ export function LifecycleBadge({ value }: { value: LifecycleLabel }) {
       <Badge variant={value.tone} size="sm">
         {value.label}
       </Badge>
-      {value.note && <span className="text-muted-foreground text-xs">{value.note}</span>}
+      {/* Notes wrap rather than widen the history column. */}
+      {value.note && (
+        <span className="text-muted-foreground max-w-48 text-xs whitespace-normal">
+          {value.note}
+        </span>
+      )}
     </span>
   );
 }
