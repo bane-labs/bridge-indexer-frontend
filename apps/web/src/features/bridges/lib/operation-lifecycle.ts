@@ -1,4 +1,3 @@
-import { formatTimestamp } from "./formatters";
 import { sameHex } from "./hex";
 
 import type { BackendBridgeOperation, BackendLifecycleEvidence } from "../types/backend-api";
@@ -18,6 +17,8 @@ export interface LifecycleLabel {
   tone: LifecycleTone;
   /** Supporting fact from evidence, e.g. how an asset operation completed. */
   note?: string;
+  /** Shorter wording for table rows; `label` stays the tooltip and the accessible name. */
+  compactLabel?: string;
 }
 
 /** True when the backend serves the lifecycle projection; otherwise use the legacy view. */
@@ -58,24 +59,15 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
   if (op.bridge_type === "message") {
     // Backend #55 decides availability; never derived here from the clock or the deadline.
     const availability = op.executionAvailability;
+    // The exact deadline is in the operation sidebar; rows carry only the state.
     if (availability === "open") {
       return {
         label: "Not executed — execution window open",
+        compactLabel: "Window open",
         tone: "info",
-        note: op.executionDeadline
-          ? `Window open until ${formatTimestamp(op.executionDeadline, true)}`
-          : undefined,
       };
     }
-    if (availability === "expired") {
-      return {
-        label: "Expired — not executed",
-        tone: "secondary",
-        note: op.executionDeadline
-          ? `Window closed ${formatTimestamp(op.executionDeadline, true)}`
-          : undefined,
-      };
-    }
+    if (availability === "expired") return { label: "Expired — not executed", tone: "secondary" };
     if (availability === "unknown") return { label: "Unknown", tone: "unknown" };
     if (availability === "not_applicable" || status === null) {
       return { label: "Not applicable", tone: "secondary" };

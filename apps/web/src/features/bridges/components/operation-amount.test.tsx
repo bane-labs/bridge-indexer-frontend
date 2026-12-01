@@ -7,6 +7,7 @@ import {
   recordedImmediateDistribution,
 } from "@/test/fixtures/operation-lifecycle";
 
+import { formatSettledParts } from "../lib/bridge-history-formatters";
 import { buildRows } from "../lib/bridge-history-rows";
 
 import { BridgeHistoryTable } from "./bridge-history-table";
@@ -119,6 +120,19 @@ test.each([
   const [timeHeader, timeCell] = cellOf(timeHeading);
   expect(timeHeader).not.toHaveClass("text-right");
   expect(timeCell).not.toHaveClass("text-right");
-  expect(timeCell!.querySelector("time")).toHaveAttribute("dateTime", "2026-11-19T10:00:00Z");
+  // Date (with year) over time (with zone); the tooltip keeps the exact UTC instant.
+  const time = timeCell!.querySelector("time")!;
+  expect(time).toHaveAttribute("dateTime", "2026-11-19T10:00:00Z");
+  expect(time).toHaveAttribute("title", "2026-11-19T10:00:00.000Z");
+  const [date, clock] = Array.from(time.querySelectorAll("span"));
+  expect(date).toHaveClass("block");
+  expect(clock).toHaveClass("block");
+  const parts = formatSettledParts("2026-11-19T10:00:00Z")!;
+  expect(date!.textContent).toBe(parts.date);
+  expect(date).toHaveTextContent(/, 2026$/);
+  expect(clock!.textContent).toBe(parts.time);
+  expect(clock!.textContent).toMatch(/^\d{2}:\d{2}:\d{2} \S+/);
+  // Read as one value: a space separates the lines in the accessible text.
+  expect(time).toHaveTextContent(`${parts.date} ${parts.time}`);
   for (const element of cellOf("Amount")) expect(element).toHaveClass("text-right");
 });

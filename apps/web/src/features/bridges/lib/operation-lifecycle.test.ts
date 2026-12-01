@@ -22,7 +22,6 @@ import {
   unprovenExpiryMessage,
 } from "@/test/fixtures/execution-availability";
 
-import { formatTimestamp } from "./formatters";
 import {
   describeMessageType,
   describeOutcome,
@@ -196,21 +195,21 @@ describe("message execution availability (backend #55)", () => {
       expiredNeoXToN3Message,
       "Expired — not executed",
       "secondary",
-      "Window closed",
+      undefined,
     ],
     [
       "N3 → Neo X message 3, expired",
       expiredN3ToNeoXMessage,
       "Expired — not executed",
       "secondary",
-      "Window closed",
+      undefined,
     ],
     [
       "N3 → Neo X, window open",
       openN3ToNeoXMessage,
       "Not executed — execution window open",
       "info",
-      "Window open until",
+      undefined,
     ],
     [
       "Neo X → N3 message 13, executed past its deadline",
@@ -223,15 +222,12 @@ describe("message execution availability (backend #55)", () => {
     ["deadline passed, expiry not proven", unprovenExpiryMessage, "Unknown", "unknown", undefined],
     ["store-only", notApplicableMessage, "Not applicable", "secondary", undefined],
     ["older backend", legacyUnexecutedMessage, "Not executed", "secondary", undefined],
-  ] as const)("%s", (_name, op, label, tone, notePrefix) => {
+  ] as const)("%s", (_name, op, label, tone, note) => {
     const outcome = describeOutcome(op);
     expect(outcome.label).toBe(label);
     expect(outcome.tone).toBe(tone);
-    if (notePrefix) {
-      expect(outcome.note).toBe(`${notePrefix} ${formatTimestamp(op.executionDeadline!, true)}`);
-    } else {
-      expect(outcome.note).toBeUndefined();
-    }
+    // Rows carry the state; the exact deadline is shown in the operation sidebar.
+    expect(outcome.note).toBe(note);
     // Nothing but an open window may read as executable later.
     if (op.executionAvailability !== "open") expect(outcome.label).not.toMatch(/await|open/i);
     // Relay status stays separate from execution availability.
@@ -292,4 +288,22 @@ describe("message execution availability (backend #55)", () => {
     const future = { ...expiredNeoXToN3Message, executionAvailability: "retired" as "expired" };
     expect(describeOutcome(future).label).toBe("Not executed");
   });
+});
+
+test("only the open window has compact row wording; its label keeps the full state", () => {
+  expect(describeOutcome(openN3ToNeoXMessage)).toEqual({
+    label: "Not executed — execution window open",
+    compactLabel: "Window open",
+    tone: "info",
+  });
+  for (const op of [
+    expiredNeoXToN3Message,
+    executedPastDeadlineMessage,
+    unknownAvailabilityMessage,
+    notApplicableMessage,
+    legacyUnexecutedMessage,
+    recordedTokenClaim,
+  ]) {
+    expect(describeOutcome(op).compactLabel).toBeUndefined();
+  }
 });

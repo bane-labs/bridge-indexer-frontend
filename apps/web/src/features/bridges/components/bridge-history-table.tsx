@@ -4,7 +4,11 @@ import { useRef, useState } from "react";
 
 import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@atlas/ui";
 
-import { formatSettledTime, formatSettledTooltip } from "../lib/bridge-history-formatters";
+import {
+  formatSettledParts,
+  formatSettledTime,
+  formatSettledTooltip,
+} from "../lib/bridge-history-formatters";
 import { formatNonce } from "../lib/formatters";
 import {
   describeMessageType,
@@ -14,7 +18,6 @@ import {
 } from "../lib/operation-lifecycle";
 
 import { BridgeOperationDetail } from "./bridge-operation-detail";
-import { HashCell } from "./hash-cell";
 import { LifecycleBadge } from "./lifecycle-badge";
 import { OperationAmount } from "./operation-amount";
 import { TxLinkCell } from "./tx-link-cell";
@@ -52,14 +55,26 @@ function ClaimCell({
 
 const UNKNOWN = <span className="text-muted-foreground text-sm italic">Unknown</span>;
 
+/** Date over time with its zone; the tooltip and dateTime keep the exact UTC instant. */
+function TableTime({ iso }: { iso: string }) {
+  const parts = formatSettledParts(iso);
+  return (
+    <time dateTime={iso} title={formatSettledTooltip(iso)} className="text-sm">
+      {parts ? (
+        <>
+          <span className="block">{parts.date}</span> <span className="block">{parts.time}</span>
+        </>
+      ) : (
+        formatSettledTime(iso)
+      )}
+    </time>
+  );
+}
+
 function SettledCell({ op }: { op: BridgeOperationHistoryRow["operation"] }) {
   if (op.settlementStatus === undefined) return UNKNOWN;
   if (!op.settledAt) return <span className="text-muted-foreground select-none">—</span>;
-  return (
-    <time dateTime={op.settledAt} title={formatSettledTooltip(op.settledAt)} className="text-sm">
-      {formatSettledTime(op.settledAt)}
-    </time>
-  );
+  return <TableTime iso={op.settledAt} />;
 }
 
 /**
@@ -120,7 +135,6 @@ export function BridgeHistoryTable({
                   ) : (
                     <TableHead className="text-right">Amount</TableHead>
                   )}
-                  <TableHead>Root</TableHead>
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Relayed Tx</TableHead>
                   <TableHead>{isMessage ? "Execution Tx" : "Outcome Tx"}</TableHead>
@@ -141,7 +155,7 @@ export function BridgeHistoryTable({
                         <LifecycleBadge value={describeRelay(op)} />
                       </TableCell>
                       <TableCell>
-                        <LifecycleBadge value={describeOutcome(op)} />
+                        <LifecycleBadge value={describeOutcome(op)} compact />
                       </TableCell>
                       {isMessage ? (
                         <TableCell className="text-sm">
@@ -152,9 +166,6 @@ export function BridgeHistoryTable({
                           {row.amount ? <OperationAmount operation={op} /> : "—"}
                         </TableCell>
                       )}
-                      <TableCell>
-                        <HashCell hash={row.root} />
-                      </TableCell>
                       <TableCell>
                         <TxLinkCell txHash={row.sourceTxHash} chainId={sourceChain} />
                       </TableCell>
@@ -194,7 +205,6 @@ export function BridgeHistoryTable({
                   <TableHead>Backend Status</TableHead>
                   <TableHead>Claim Tx</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
-                  <TableHead>Root</TableHead>
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Dest Tx</TableHead>
                   <TableHead>Completion (legacy)</TableHead>
@@ -226,9 +236,6 @@ export function BridgeHistoryTable({
                         {row.amount ? <OperationAmount operation={row.operation} /> : "—"}
                       </TableCell>
                       <TableCell>
-                        <HashCell hash={row.root} />
-                      </TableCell>
-                      <TableCell>
                         <TxLinkCell txHash={row.sourceTxHash} chainId={sourceChain} />
                       </TableCell>
                       <TableCell>
@@ -236,13 +243,7 @@ export function BridgeHistoryTable({
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         {row.completionTimestamp ? (
-                          <time
-                            dateTime={row.completionTimestamp}
-                            title={formatSettledTooltip(row.completionTimestamp)}
-                            className="text-sm"
-                          >
-                            {formatSettledTime(row.completionTimestamp)}
-                          </time>
+                          <TableTime iso={row.completionTimestamp} />
                         ) : (
                           <span className="text-muted-foreground text-sm italic">Unavailable</span>
                         )}
