@@ -34,6 +34,8 @@ export type BackendOperationLifecycle = Pick<
   | "message"
   | "lifecycle"
   | "amount_format"
+  | "executionAvailability"
+  | "executionDeadline"
 >;
 /** How to render `amount` (backend #32). Absent on messages, unlisted pairs and older backends. */
 export type BackendAmountFormat = NonNullable<GeneratedOperation["amount_format"]>;

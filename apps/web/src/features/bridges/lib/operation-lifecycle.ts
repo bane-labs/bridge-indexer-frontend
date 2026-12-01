@@ -1,3 +1,4 @@
+import { formatTimestamp } from "./formatters";
 import { sameHex } from "./hex";
 
 import type { BackendBridgeOperation, BackendLifecycleEvidence } from "../types/backend-api";
@@ -55,8 +56,31 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
   const settled = op.settlementStatus === "settled";
 
   if (op.bridge_type === "message") {
-    if (status === null) return { label: "Not applicable", tone: "secondary" };
-    if (status === "executed") {
+    // Backend #55 decides availability; never derived here from the clock or the deadline.
+    const availability = op.executionAvailability;
+    if (availability === "open") {
+      return {
+        label: "Not executed — execution window open",
+        tone: "info",
+        note: op.executionDeadline
+          ? `Window open until ${formatTimestamp(op.executionDeadline, true)}`
+          : undefined,
+      };
+    }
+    if (availability === "expired") {
+      return {
+        label: "Expired — not executed",
+        tone: "secondary",
+        note: op.executionDeadline
+          ? `Window closed ${formatTimestamp(op.executionDeadline, true)}`
+          : undefined,
+      };
+    }
+    if (availability === "unknown") return { label: "Unknown", tone: "unknown" };
+    if (availability === "not_applicable" || status === null) {
+      return { label: "Not applicable", tone: "secondary" };
+    }
+    if (availability === "executed" || status === "executed") {
       const success = targetCallSucceeded(evidence?.execution);
       return {
         label: "Executed",
@@ -64,7 +88,7 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
         note: success === undefined ? undefined : TARGET_RESULT[`${success}`],
       };
     }
-    // Without expiry evidence a missing execution may be past its window: never "awaiting".
+    // Older backends: without expiry evidence the window may have closed, so never "awaiting".
     if (status === "not_executed") return { label: "Not executed", tone: "secondary" };
     return { label: "Unknown", tone: "unknown" };
   }

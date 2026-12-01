@@ -40,13 +40,15 @@ export function shortenHash(hash: string | undefined, prefixLen = 6, suffixLen =
 }
 
 /**
- * Format an ISO timestamp in local time, including the timezone label.
+ * Format an ISO timestamp in local time, including the timezone label. Deadlines pass
+ * `withYear`, since they can lie in another year than the reader assumes.
  */
-export function formatTimestamp(iso: string | undefined): string {
+export function formatTimestamp(iso: string | undefined, withYear = false): string {
   if (!iso) return "Unknown";
   const date = new Date(iso);
   if (isNaN(date.getTime())) return "Invalid date";
   return date.toLocaleString("en-US", {
+    year: withYear ? "numeric" : undefined,
     month: "short",
     day: "numeric",
     hour: "2-digit",
