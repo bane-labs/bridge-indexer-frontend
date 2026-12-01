@@ -14,7 +14,6 @@ import {
 } from "../lib/operation-lifecycle";
 
 import { BridgeOperationDetail } from "./bridge-operation-detail";
-import { HashCell } from "./hash-cell";
 import { LifecycleBadge } from "./lifecycle-badge";
 import { OperationAmount } from "./operation-amount";
 import { TxLinkCell } from "./tx-link-cell";
@@ -120,7 +119,6 @@ export function BridgeHistoryTable({
                   ) : (
                     <TableHead className="text-right">Amount</TableHead>
                   )}
-                  <TableHead>Root</TableHead>
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Relayed Tx</TableHead>
                   <TableHead>{isMessage ? "Execution Tx" : "Outcome Tx"}</TableHead>
@@ -152,9 +150,6 @@ export function BridgeHistoryTable({
                           {row.amount ? <OperationAmount operation={op} /> : "—"}
                         </TableCell>
                       )}
-                      <TableCell>
-                        <HashCell hash={row.root} />
-                      </TableCell>
                       <TableCell>
                         <TxLinkCell txHash={row.sourceTxHash} chainId={sourceChain} />
                       </TableCell>
@@ -194,7 +189,6 @@ export function BridgeHistoryTable({
                   <TableHead>Backend Status</TableHead>
                   <TableHead>Claim Tx</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
-                  <TableHead>Root</TableHead>
                   <TableHead>Source Tx</TableHead>
                   <TableHead>Dest Tx</TableHead>
                   <TableHead>Completion (legacy)</TableHead>
@@ -224,9 +218,6 @@ export function BridgeHistoryTable({
                       </TableCell>
                       <TableCell className="text-right text-sm whitespace-nowrap">
                         {row.amount ? <OperationAmount operation={row.operation} /> : "—"}
-                      </TableCell>
-                      <TableCell>
-                        <HashCell hash={row.root} />
                       </TableCell>
                       <TableCell>
                         <TxLinkCell txHash={row.sourceTxHash} chainId={sourceChain} />

@@ -60,7 +60,6 @@ test("a claimed token keeps the relay and claim transactions separate", async ()
     "Relay",
     "Outcome",
     "Amount",
-    "Root",
     "Source Tx",
     "Relayed Tx",
     "Outcome Tx",
