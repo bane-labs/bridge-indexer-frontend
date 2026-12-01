@@ -22,16 +22,16 @@
   "paths": {
     "/health": {
       "get": {
-        "summary": "Health check",
-        "operationId": "getHealth",
-        "tags": ["system"],
+        "description": "Returns the latest scheduled health evaluation (HEALTH_CHECK_INTERVAL_SECONDS): verdict, issues,\nchain RPC and indexing state, pause state and operation counts per bridge, and the directional\nsync rollup. Requests never trigger chain RPC. Always 200 with a valid body, including unhealthy,\npaused and unknown verdicts; before the first evaluation overallStatus is unknown and checkedAt null.\nDeprecated pre-v1 fields (status, updated_at, and bridge_type, status, deposits_paused, withdrawals_paused\nand averages in each bridges entry) are still returned for existing consumers.",
+        "tags": ["health"],
+        "summary": "Get operational bridge health",
         "responses": {
           "200": {
-            "description": "Service is healthy",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HealthResponse"
+                  "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalHealth"
                 }
               }
             }
@@ -588,10 +588,89 @@
           }
         }
       },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeOperationalHealth": {
+        "type": "object",
+        "properties": {
+          "avg_completion_24h_seconds": {
+            "type": "number"
+          },
+          "avg_completion_7d_seconds": {
+            "type": "number"
+          },
+          "bridgeType": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "bridge_type": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "deposits_paused": {
+            "type": "boolean"
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionHealth"
+            }
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus"
+          },
+          "stuck": {
+            "description": "Operations past the stuck threshold without arrival evidence, on a\ndestination chain whose coverage is proven.",
+            "type": "integer"
+          },
+          "stuckUnverified": {
+            "description": "Operations past the stuck threshold without arrival evidence, on a\ndestination chain whose coverage is not proven: relay delay cannot be\nassessed. Arrived operations awaiting a claim or execution are in\nneither count.",
+            "type": "integer"
+          },
+          "uptime_percentage": {
+            "type": "number"
+          },
+          "withdrawals_paused": {
+            "type": "boolean"
+          }
+        }
+      },
       "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType": {
         "type": "string",
         "enum": ["native", "token", "message"],
         "x-enum-varnames": ["BridgeTypeNative", "BridgeTypeToken", "BridgeTypeMessage"]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.ChainHealth": {
+        "type": "object",
+        "properties": {
+          "gap": {
+            "type": "integer",
+            "nullable": true
+          },
+          "indexedHeight": {
+            "type": "integer",
+            "nullable": true
+          },
+          "indexing": {
+            "description": "current (idle at the tip, gap of at most one block), catching_up\n(behind and advancing), stalled (tip more than one block ahead, no\nprogress past the stall window) or unavailable (no tip or indexed\nheight).",
+            "type": "string",
+            "enum": ["current", "catching_up", "stalled", "unavailable"]
+          },
+          "lastProgressAt": {
+            "description": "Last time the indexed height was seen to advance.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "rpcStatus": {
+            "description": "reachable or unreachable at the last evaluation.",
+            "type": "string",
+            "enum": ["reachable", "unreachable"]
+          },
+          "tipHeight": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
       },
       "github_com_bane-labs_bridge-indexer-backend_internal_types.Direction": {
         "type": "string",
@@ -603,10 +682,279 @@
         "x-enum-descriptions": ["N3 → NeoX", "NeoX → N3"],
         "x-enum-varnames": ["DirectionDeposit", "DirectionWithdrawal"]
       },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionHealth": {
+        "type": "object",
+        "properties": {
+          "dstChain": {
+            "type": "string"
+          },
+          "pauseUnavailable": {
+            "description": "Flags that could not be read, as chain:flag.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "paused": {
+            "description": "true when a flag blocking requests on the source chain or arrival on\nthe destination chain is set; false when every such flag was read\nunset; null when a flag could not be read and none is set (treated as\nopen). Token-pair flags are reported in pausedInstances.",
+            "type": "boolean",
+            "nullable": true
+          },
+          "pausedBy": {
+            "description": "Set flags as chain:flag, e.g. neo_x:withdrawals.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pausedInstances": {
+            "description": "Token instances of an otherwise unpaused direction paused by a\ntoken-pair flag.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "srcChain": {
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncReason": {
+        "type": "string",
+        "enum": [
+          "SYNCED",
+          "SOURCE_NONCE_GREATER_THAN_DESTINATION",
+          "ROOT_MISMATCH_AT_EQUAL_NONCE",
+          "MISSING_STATE",
+          "INVARIANT_VIOLATION",
+          "MISSING_ROOT_AT_EQUAL_NONCE"
+        ],
+        "x-enum-varnames": [
+          "DirectionalSyncReasonSynced",
+          "DirectionalSyncReasonSourceNonceGreater",
+          "DirectionalSyncReasonRootMismatchAtEqualNonce",
+          "DirectionalSyncReasonMissingState",
+          "DirectionalSyncReasonInvariantViolation",
+          "DirectionalSyncReasonMissingRootAtEqualNonce"
+        ]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncStatus": {
+        "type": "string",
+        "enum": ["synced", "source_ahead", "root_mismatch", "unknown"],
+        "x-enum-varnames": [
+          "DirectionalSyncStatusSynced",
+          "DirectionalSyncStatusSourceAhead",
+          "DirectionalSyncStatusRootMismatch",
+          "DirectionalSyncStatusUnknown"
+        ]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.HealthIssue": {
+        "type": "object",
+        "properties": {
+          "bridgeType": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "chain": {
+            "type": "string"
+          },
+          "code": {
+            "description": "rpc_unavailable, tip_unavailable, indexer_unobserved, indexer_stalled,\npause_unavailable, coverage_unavailable, root_mismatch,\ndestination_ahead, destination_ahead_unverified, sync_state_missing,\nsync_root_unavailable,\nrelay_delayed, relay_assessment_unavailable, operations_stuck,\nstuck_unverified, evaluation_failed.",
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "description": "critical (unhealthy), warning (degraded) or unknown.",
+            "type": "string",
+            "enum": ["critical", "warning", "unknown"]
+          },
+          "since": {
+            "description": "When the condition was first observed, where its duration matters.",
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus": {
+        "type": "string",
+        "enum": ["healthy", "degraded", "unhealthy"],
+        "x-enum-varnames": ["HealthStatusHealthy", "HealthStatusDegraded", "HealthStatusUnhealthy"]
+      },
       "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationStatus": {
         "type": "string",
         "enum": ["pending", "completed", "stuck"],
         "x-enum-varnames": ["StatusPending", "StatusCompleted", "StatusStuck"]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalHealth": {
+        "type": "object",
+        "properties": {
+          "apiVersion": {
+            "type": "string",
+            "enum": ["v1"]
+          },
+          "bridges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeOperationalHealth"
+            }
+          },
+          "chains": {
+            "description": "Keyed by chain: neo_n3, neo_x. Empty before the first evaluation.",
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ChainHealth"
+            }
+          },
+          "checkedAt": {
+            "description": "Time of the evaluation; null before the first one.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "issueCount": {
+            "description": "Number of issues; Issues lists at most the first 20 by severity.",
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.HealthIssue"
+            }
+          },
+          "overallStatus": {
+            "enum": ["healthy", "degraded", "unhealthy", "paused", "unknown"],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalStatus"
+              }
+            ]
+          },
+          "status": {
+            "description": "Deprecated: the pre-v1 overall status (GET /health/bridges rules),\nkept for existing consumers during the additive rollout. Computed per\nrequest from stored state; absent if it cannot be computed.",
+            "enum": ["healthy", "degraded", "unhealthy"],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "sync": {
+            "description": "Absent before the first evaluation.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncRollup"
+              }
+            ]
+          },
+          "updated_at": {
+            "description": "Deprecated: time of the pre-v1 status; use checkedAt.",
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalStatus": {
+        "type": "string",
+        "enum": ["healthy", "degraded", "unhealthy", "paused", "unknown"],
+        "x-enum-varnames": [
+          "OperationalHealthy",
+          "OperationalDegraded",
+          "OperationalUnhealthy",
+          "OperationalPaused",
+          "OperationalUnknown"
+        ]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncCounts": {
+        "type": "object",
+        "properties": {
+          "root_mismatch": {
+            "type": "integer"
+          },
+          "source_ahead": {
+            "type": "integer"
+          },
+          "synced": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "integer"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncOffender": {
+        "type": "object",
+        "properties": {
+          "bridgeType": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "deltaNonce": {
+            "type": "integer"
+          },
+          "dstChain": {
+            "type": "string"
+          },
+          "dstToken": {
+            "type": "string"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncReason"
+          },
+          "srcChain": {
+            "type": "string"
+          },
+          "srcToken": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncStatus"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncRollup": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncCounts"
+          },
+          "worst": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncWorst"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncWorst": {
+        "type": "object",
+        "properties": {
+          "byDeltaNonce": {
+            "description": "At most 10 instances with a positive nonce delta, by descending delta\nthen instance ID.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncOffender"
+            }
+          },
+          "rootMismatches": {
+            "description": "At most 10 root mismatches by instance ID; counts.root_mismatch has\nthe total.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncOffender"
+            }
+          }
+        }
       },
       "internal_api.ErrorResponse": {
         "type": "object",
