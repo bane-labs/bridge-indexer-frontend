@@ -613,17 +613,18 @@
             }
           },
           "pending": {
+            "description": "Deprecated: operations in the legacy pending status. It includes\noperations that already arrived, so it is not a relay measure; use\ndirections[].relay.",
             "type": "integer"
           },
           "status": {
             "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus"
           },
           "stuck": {
-            "description": "Operations past the stuck threshold without arrival evidence, on a\ndestination chain whose coverage is proven.",
+            "description": "Relay overdue in both directions (the sum of directions[].relay.overdue).",
             "type": "integer"
           },
           "stuckUnverified": {
-            "description": "Operations past the stuck threshold without arrival evidence, on a\ndestination chain whose coverage is not proven: relay delay cannot be\nassessed. Arrived operations awaiting a claim or execution are in\nneither count.",
+            "description": "Arrival unverified in both directions (the sum of\ndirections[].relay.unverified).",
             "type": "integer"
           },
           "uptime_percentage": {
@@ -713,6 +714,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "relay": {
+            "description": "Relay obligations of this direction.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts"
+              }
+            ]
           },
           "srcChain": {
             "type": "string"
@@ -1258,6 +1267,23 @@
             }
           },
           "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts": {
+        "type": "object",
+        "properties": {
+          "awaiting": {
+            "description": "Requested on the source chain, not arrived yet, within the relay\nthreshold (STUCK_THRESHOLD_*): in flight, no action.",
+            "type": "integer"
+          },
+          "overdue": {
+            "description": "Not arrived past the relay threshold, and the destination chain's\nevidence is complete (history verified, indexed to its tip): the\nrelayer has not delivered them; investigate the relayer.",
+            "type": "integer"
+          },
+          "unverified": {
+            "description": "Past the relay threshold without arrival evidence, but the destination\nevidence is incomplete (unverified history, indexing behind, or an\noperation without a lifecycle identity): whether they arrived is\nunknown. Not an alert.",
             "type": "integer"
           }
         }

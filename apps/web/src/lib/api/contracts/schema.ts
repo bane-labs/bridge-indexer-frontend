@@ -314,18 +314,18 @@ export interface components {
       bridge_type?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"];
       deposits_paused?: boolean;
       directions?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionHealth"][];
+      /**
+       * @description Deprecated: operations in the legacy pending status. It includes
+       *     operations that already arrived, so it is not a relay measure; use
+       *     directions[].relay.
+       */
       pending?: number;
       status?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus"];
-      /**
-       * @description Operations past the stuck threshold without arrival evidence, on a
-       *     destination chain whose coverage is proven.
-       */
+      /** @description Relay overdue in both directions (the sum of directions[].relay.overdue). */
       stuck?: number;
       /**
-       * @description Operations past the stuck threshold without arrival evidence, on a
-       *     destination chain whose coverage is not proven: relay delay cannot be
-       *     assessed. Arrived operations awaiting a claim or execution are in
-       *     neither count.
+       * @description Arrival unverified in both directions (the sum of
+       *     directions[].relay.unverified).
        */
       stuckUnverified?: number;
       uptime_percentage?: number;
@@ -381,6 +381,8 @@ export interface components {
        *     token-pair flag.
        */
       pausedInstances?: string[];
+      /** @description Relay obligations of this direction. */
+      relay?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts"];
       srcChain?: string;
     };
     /** @enum {string} */
@@ -652,6 +654,26 @@ export interface components {
     "internal_api.OperationsResponse": {
       operations?: components["schemas"]["internal_api.Operation"][];
       total?: number;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts": {
+      /**
+       * @description Requested on the source chain, not arrived yet, within the relay
+       *     threshold (STUCK_THRESHOLD_*): in flight, no action.
+       */
+      awaiting?: number;
+      /**
+       * @description Not arrived past the relay threshold, and the destination chain's
+       *     evidence is complete (history verified, indexed to its tip): the
+       *     relayer has not delivered them; investigate the relayer.
+       */
+      overdue?: number;
+      /**
+       * @description Past the relay threshold without arrival evidence, but the destination
+       *     evidence is incomplete (unverified history, indexing behind, or an
+       *     operation without a lifecycle identity): whether they arrived is
+       *     unknown. Not an alert.
+       */
+      unverified?: number;
     };
   };
   responses: {

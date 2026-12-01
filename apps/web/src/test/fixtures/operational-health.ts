@@ -1,7 +1,8 @@
 /**
- * GET /health bodies as backend main (d0c14ec, PR #48, issue #15) serializes them: the operational
- * v1 fields plus the deprecated pre-v1 `status`, `updated_at` and per-bridge fields it keeps
- * during the additive rollout. Messages follow internal/monitor/operational.go.
+ * GET /health bodies as the backend serializes them (PR #48, issue #15, with each direction's relay
+ * counts from backend PR #53): the operational v1 fields plus the deprecated pre-v1 `status`,
+ * `updated_at` and per-bridge fields it keeps during the additive rollout. Messages follow
+ * internal/monitor/operational.go.
  */
 import type {
   BackendBridgeOperationalHealth,
@@ -20,9 +21,11 @@ const legacyBridge = (bridgeType: BridgeType) => ({
   withdrawals_paused: false,
 });
 
+const noRelay = { awaiting: 0, overdue: 0, unverified: 0 };
+
 const openDirections = (): BackendDirectionHealth[] => [
-  { srcChain: "neo_n3", dstChain: "neo_x", paused: false },
-  { srcChain: "neo_x", dstChain: "neo_n3", paused: false },
+  { srcChain: "neo_n3", dstChain: "neo_x", paused: false, relay: { ...noRelay } },
+  { srcChain: "neo_x", dstChain: "neo_n3", paused: false, relay: { ...noRelay } },
 ];
 
 const bridge = (bridgeType: BridgeType): BackendBridgeOperationalHealth => ({
