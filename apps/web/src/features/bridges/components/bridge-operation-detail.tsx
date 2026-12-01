@@ -396,7 +396,8 @@ function MessageSection({
   }[source ?? ""];
   const sender = verifiedMessageSender(op);
   let senderValue: React.ReactNode;
-  if (sender) senderValue = <Copyable value={sender} label="metadata sender" />;
+  // The verified sender itself is shown once, as Message sender under Source.
+  if (sender) senderValue = "Verified; shown as Message sender under Source";
   else if (source === "destination_store") {
     senderValue = (
       <span className="text-muted-foreground">
@@ -968,6 +969,7 @@ function OperationBody({
   onOpenMessage: (identity: MessageIdentity) => void;
 }) {
   const lifecycle = hasLifecycle(op);
+  const messageSender = op.bridge_type === "message" ? verifiedMessageSender(op) : undefined;
   return (
     <div className="space-y-7 p-4 pb-10">
       <section aria-labelledby="operation-identity" className="space-y-3">
@@ -998,14 +1000,32 @@ function OperationBody({
           Source · {getChainLabel(sourceChain)}
         </h3>
         <dl className="grid gap-4">
-          <Field label="Sender">
-            <ExplorerValue
-              value={op.from_address}
-              label="sender address"
-              chain={sourceChain}
-              kind="address"
-            />
-          </Field>
+          {op.bridge_type === "message" ? (
+            <Field label="Message sender">
+              {/* Only the source MessageSend's metadata identifies the sender; destination Store
+                  metadata is re-encoded by the relayer and from_address can be a placeholder. */}
+              <ExplorerValue
+                value={messageSender}
+                label="message sender"
+                chain={sourceChain}
+                kind="address"
+              />
+              <span className="text-muted-foreground mt-1 block text-xs">
+                {messageSender
+                  ? "From the source MessageSend metadata. It can be the calling contract rather than the account that signed the transaction."
+                  : "Only the source MessageSend metadata identifies the sender; none is available for this message."}
+              </span>
+            </Field>
+          ) : (
+            <Field label="Sender">
+              <ExplorerValue
+                value={op.from_address}
+                label="sender address"
+                chain={sourceChain}
+                kind="address"
+              />
+            </Field>
+          )}
           <Field label="Transaction">
             <ExplorerValue
               value={op.source_tx_hash}
