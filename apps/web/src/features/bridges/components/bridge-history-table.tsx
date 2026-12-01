@@ -155,7 +155,7 @@ export function BridgeHistoryTable({
                         <LifecycleBadge value={describeRelay(op)} />
                       </TableCell>
                       <TableCell>
-                        <LifecycleBadge value={describeOutcome(op)} />
+                        <LifecycleBadge value={describeOutcome(op)} compact />
                       </TableCell>
                       {isMessage ? (
                         <TableCell className="text-sm">

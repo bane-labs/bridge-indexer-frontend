@@ -17,6 +17,8 @@ export interface LifecycleLabel {
   tone: LifecycleTone;
   /** Supporting fact from evidence, e.g. how an asset operation completed. */
   note?: string;
+  /** Shorter wording for table rows; `label` stays the tooltip and the accessible name. */
+  compactLabel?: string;
 }
 
 /** True when the backend serves the lifecycle projection; otherwise use the legacy view. */
@@ -59,7 +61,11 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
     const availability = op.executionAvailability;
     // The exact deadline is in the operation sidebar; rows carry only the state.
     if (availability === "open") {
-      return { label: "Not executed — execution window open", tone: "info" };
+      return {
+        label: "Not executed — execution window open",
+        compactLabel: "Window open",
+        tone: "info",
+      };
     }
     if (availability === "expired") return { label: "Expired — not executed", tone: "secondary" };
     if (availability === "unknown") return { label: "Unknown", tone: "unknown" };

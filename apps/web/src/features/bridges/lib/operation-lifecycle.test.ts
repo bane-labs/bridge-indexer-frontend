@@ -289,3 +289,21 @@ describe("message execution availability (backend #55)", () => {
     expect(describeOutcome(future).label).toBe("Not executed");
   });
 });
+
+test("only the open window has compact row wording; its label keeps the full state", () => {
+  expect(describeOutcome(openN3ToNeoXMessage)).toEqual({
+    label: "Not executed — execution window open",
+    compactLabel: "Window open",
+    tone: "info",
+  });
+  for (const op of [
+    expiredNeoXToN3Message,
+    executedPastDeadlineMessage,
+    unknownAvailabilityMessage,
+    notApplicableMessage,
+    legacyUnexecutedMessage,
+    recordedTokenClaim,
+  ]) {
+    expect(describeOutcome(op).compactLabel).toBeUndefined();
+  }
+});

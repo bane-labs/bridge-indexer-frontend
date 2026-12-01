@@ -95,8 +95,16 @@ test.each([
 
 test("N3 → Neo X with an open window keeps the state in the row and the deadline in the sidebar", async () => {
   const { user } = render(openN3ToNeoXMessage);
-  expect(cell("Execution")).toHaveTextContent(/^Not executed — execution window open$/);
+  // The row reads "Window open"; the full state is its tooltip and what assistive technology reads.
+  const badge = within(cell("Execution")).getByTitle("Not executed — execution window open");
+  expect(within(badge).getByText("Window open")).toHaveAttribute("aria-hidden", "true");
+  expect(within(badge).getByText("Not executed — execution window open")).toHaveClass("sr-only");
+  expect(within(cell("Execution")).queryByText(/\d{1,2}:\d{2}/)).toBeNull();
   const dialog = await openDrawer(user);
+  expect(field(dialog, "Execution status")).toHaveTextContent(
+    /^Not executed — execution window open$/
+  );
+  expect(within(dialog).queryByText("Window open")).toBeNull();
   const group = windowGroup(dialog, "Execution window open");
   const exact = formatExactTimestamp("2026-12-05T12:00:00Z");
   // Year and zone label in the local time; the exact UTC value beside it.
