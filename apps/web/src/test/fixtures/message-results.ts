@@ -261,3 +261,29 @@ export const syntheticChunkedN3Result: BackendBridgeOperation = {
     },
   },
 };
+
+/** Synthetic: top-level byte results larger than the sidebar (about 6 KB of base64 each). */
+export const syntheticLargeN3ByteString: BackendBridgeOperation = {
+  ...neoXToN3Executable,
+  nonce: 18,
+  message: {
+    ...neoXToN3Executable.message,
+    execution_result: {
+      chain: "neo_n3",
+      result: { type: "ByteString", value: "QUJD".repeat(1500) },
+      chunks: 2,
+    },
+  },
+};
+export const syntheticLargeN3Buffer: BackendBridgeOperation = {
+  ...syntheticLargeN3ByteString,
+  nonce: 19,
+  message: {
+    ...syntheticLargeN3ByteString.message,
+    execution_result: {
+      chain: "neo_n3",
+      result: { type: "Buffer", value: "/w==".repeat(1500) },
+      chunks: 2,
+    },
+  },
+};

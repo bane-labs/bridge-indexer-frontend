@@ -13,6 +13,8 @@ import {
   recordedNeoXToN3ResultMessage4,
   syntheticChunkedN3Result,
   syntheticEmptyNeoXResult,
+  syntheticLargeN3Buffer,
+  syntheticLargeN3ByteString,
   syntheticLargeNeoXResult,
   syntheticMissingOriginal,
   syntheticNeoXCommittedFailure,
@@ -177,6 +179,28 @@ describe("execution results", () => {
     expect(copy).toHaveBeenLastCalledWith(
       syntheticLargeNeoXResult.message!.execution_result!.return_data
     );
+    copy.mockRestore();
+  });
+
+  test.each([
+    ["ByteString", syntheticLargeN3ByteString],
+    ["Buffer", syntheticLargeN3Buffer],
+  ])("a large top-level N3 %s value is bounded and copies in full", async (type, op) => {
+    const value = (op.message!.execution_result!.result as { value: string }).value;
+    const { user } = render(op);
+    const block = resultBlock(await openDrawer(user));
+    expect(field(block, "Returned type")).toHaveTextContent(new RegExp(`^${type}$`));
+    const returned = field(block, "Returned value");
+    expect(returned).toHaveTextContent(/^base64/);
+    const region = within(returned).getByRole("region", { name: "returned value (base64)" });
+    expect(region).toHaveClass("max-h-48", "overflow-y-auto", "break-all", "whitespace-pre-wrap");
+    expect(region).toHaveAttribute("tabIndex", "0");
+    expect(region.textContent).toBe(value);
+    const copy = jest.spyOn(navigator.clipboard, "writeText");
+    await user.click(
+      within(returned).getByRole("button", { name: "Copy returned value (base64)" })
+    );
+    expect(copy).toHaveBeenLastCalledWith(value);
     copy.mockRestore();
   });
 

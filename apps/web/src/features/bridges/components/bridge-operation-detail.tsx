@@ -557,7 +557,14 @@ function ExecutionResult({ op }: { op: BackendBridgeOperation }) {
         </Field>
         {item && typedScalar(item) !== undefined && (
           <Field label="Returned value">
-            <code className="font-mono text-sm">{typedScalar(item)}</code>
+            {/* Byte values can be long: bounded and copyable, like the JSON below. */}
+            {(item.type === "ByteString" || item.type === "Buffer") &&
+            typeof item.value === "string" &&
+            item.value !== "" ? (
+              <DataBlock text={item.value} label="returned value (base64)" caption="base64" />
+            ) : (
+              <code className="font-mono text-sm break-all">{typedScalar(item)}</code>
+            )}
           </Field>
         )}
         <Field label="Typed result (JSON)">
