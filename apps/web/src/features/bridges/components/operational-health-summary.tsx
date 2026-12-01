@@ -345,8 +345,8 @@ function RelayLines({ entries }: { entries: RelayEntry[] }) {
     <>
       <p className="text-muted-foreground text-xs">
         What the relayer still owes, from arrival evidence. Arrived operations are excluded from
-        relay counts. Their execution or claim outcome—including expiry—is shown in operation
-        history. Store-only and result messages sent from Neo X are not tracked here.
+        relay counts. See operation history for recorded execution or claim outcomes. Store-only and
+        result messages sent from Neo X are not tracked here.
       </p>
       {owing.length === 0 ? (
         <p className="text-muted-foreground mt-1">Nothing counted as awaiting relay.</p>

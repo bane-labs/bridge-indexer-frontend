@@ -186,7 +186,7 @@ test("arrived messages, executed or not, are not reported as pending relay", () 
   expect(screen.getByText("Nothing counted as awaiting relay.")).toBeInTheDocument();
   expect(
     screen.getByText(
-      /Arrived operations are excluded from relay counts\. Their execution or claim outcome—including expiry—is shown in operation history\./
+      /Arrived operations are excluded from relay counts\. See operation history for recorded execution or claim outcomes\./
     )
   ).toBeInTheDocument();
   expect(screen.queryByText(/pending/)).not.toBeInTheDocument();
