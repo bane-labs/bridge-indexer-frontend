@@ -11,6 +11,7 @@ import {
   getExplorerTxUrl,
 } from "../lib/bridge-explorer-links";
 import { formatNonce, formatTimestamp, getChainLabel, getDirectionLabel } from "../lib/formatters";
+import { formatHex, sameHex } from "../lib/hex";
 import {
   describeMessageType,
   describeOutcome,
@@ -71,8 +72,9 @@ function explorerUrl(
   return getExplorerAddressUrl(chain, value);
 }
 
+/** Hashes, contracts and Neo X accounts show one 0x prefix; N3 accounts stay as reported. */
 function ExplorerValue({
-  value,
+  value: reported,
   label,
   chain,
   kind,
@@ -82,6 +84,7 @@ function ExplorerValue({
   chain: ChainId;
   kind: "transaction" | "address" | "contract";
 }) {
+  const value = kind === "address" && chain === "neo_n3" ? reported : formatHex(reported);
   const [url, setUrl] = useState<string | undefined>();
   useEffect(() => {
     let active = true;
@@ -173,7 +176,7 @@ function LifecycleSections({
         chain={destinationChain}
         kind="transaction"
       />
-      {op.execution_tx_hash && op.execution_tx_hash === op.settlement_tx_hash && (
+      {sameHex(op.execution_tx_hash, op.settlement_tx_hash) && (
         <span className="text-muted-foreground mt-1 block text-xs">
           Same transaction as the relay.
         </span>
@@ -358,7 +361,7 @@ function RawMessageSection({ op }: { op: BackendBridgeOperation }) {
     chain ? (
       <ExplorerValue value={value} label={label} chain={chain} kind={kind} />
     ) : (
-      <Copyable value={value} label={label} />
+      <Copyable value={formatHex(value)} label={label} />
     );
   return (
     <section aria-labelledby="operation-raw-message" className="space-y-3 border-t pt-5">

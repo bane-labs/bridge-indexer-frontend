@@ -71,6 +71,8 @@ test("opens from the row, preserves links, closes with Escape, and restores focu
   const operation = {
     ...detailOperation,
     root: `0x${"a".repeat(64)}`,
+    // N3 hashes arrive unprefixed; both chains link and show one 0x prefix.
+    source_tx_hash: "c".repeat(64),
     dest_tx_hash: `0x${"b".repeat(64)}`,
     completion_timestamp: "2026-11-19T10:00:00Z",
     from_address: ["d237b0efebfde5963339", "4c6ef04485c241ab2e62"].join(""),
@@ -106,10 +108,7 @@ test("opens from the row, preserves links, closes with Escape, and restores focu
     await within(dialog).findByRole("link", {
       name: "View source transaction hash on Neo N3 explorer",
     })
-  ).toHaveAttribute(
-    "href",
-    `https://dora.coz.io/transaction/neo3/mainnet/${operation.source_tx_hash}`
-  );
+  ).toHaveAttribute("href", `https://dora.coz.io/transaction/neo3/mainnet/0x${"c".repeat(64)}`);
   expect(
     await within(dialog).findByRole("link", {
       name: "View destination transaction hash on Neo X explorer",
@@ -119,7 +118,7 @@ test("opens from the row, preserves links, closes with Escape, and restores focu
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
 
-  await user.click(screen.getByText("0xrequest"));
+  await user.click(screen.getByRole("link", { name: /^Transaction 0xcccccccc/ }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(screen.getByText("Pending (reported)"));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -177,7 +176,7 @@ test("shows token contracts and reverse-direction explorer links", async () => {
     dest_token_contract: `0x${"b".repeat(40)}`,
     token_symbol: "NEO",
     amount: "100000000",
-    claim_tx_hash: "0xclaim",
+    claim_tx_hash: "d".repeat(64),
   };
   const { user } = renderWithProviders(
     <BridgeHistoryTable rows={[row(op)]} sourceChain="neo_x" destinationChain="neo_n3" />
@@ -202,7 +201,7 @@ test("shows token contracts and reverse-direction explorer links", async () => {
     await within(dialog).findByRole("link", {
       name: "View claim transaction hash on Neo N3 explorer",
     })
-  ).toHaveAttribute("href", "https://dora.coz.io/transaction/neo3/mainnet/0xclaim");
+  ).toHaveAttribute("href", `https://dora.coz.io/transaction/neo3/mainnet/0x${"d".repeat(64)}`);
 });
 
 test("shows native operation values without token or message sections", async () => {
@@ -223,7 +222,14 @@ test("shows native operation values without token or message sections", async ()
 test("keeps malformed backend addresses copyable without an invalid explorer link", async () => {
   const { user } = renderWithProviders(
     <BridgeHistoryTable
-      rows={[row({ ...detailOperation, bridge_type: "native", from_address: "unknown" })]}
+      rows={[
+        row({
+          ...detailOperation,
+          bridge_type: "native",
+          from_address: "unknown",
+          source_tx_hash: "c".repeat(64),
+        }),
+      ]}
       sourceChain="neo_n3"
       destinationChain="neo_x"
     />
