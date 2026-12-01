@@ -233,7 +233,7 @@ test("keeps malformed backend addresses copyable without an invalid explorer lin
         row({
           ...detailOperation,
           bridge_type: "native",
-          from_address: "unknown",
+          from_address: "not-a-hash",
           source_tx_hash: "c".repeat(64),
         }),
       ]}

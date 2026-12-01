@@ -24,7 +24,7 @@ import {
   getChainLabel,
   getDirectionLabel,
 } from "../lib/formatters";
-import { formatHex, sameHex } from "../lib/hex";
+import { formatHex, isMissingIdentifier, sameHex } from "../lib/hex";
 import {
   describeMessageType,
   describeOutcome,
@@ -65,7 +65,10 @@ function Field({ label, children }: { label: string; children?: React.ReactNode 
 }
 
 function Copyable({ value, label }: { value?: string; label: string }) {
-  if (!value) return <span className="text-muted-foreground">Unavailable</span>;
+  // Nothing to copy for a missing value or a placeholder such as "unknown".
+  if (value === undefined || isMissingIdentifier(value)) {
+    return <span className="text-muted-foreground">Unavailable</span>;
+  }
   return (
     <span className="inline-flex max-w-full items-start gap-1">
       <code className="font-mono text-xs break-all">{value}</code>
@@ -97,7 +100,9 @@ function ExplorerValue({
   chain: ChainId;
   kind: "transaction" | "address" | "contract";
 }) {
-  const value = kind === "address" && chain === "neo_n3" ? reported : formatHex(reported);
+  // A placeholder is no identifier: no copy control, explorer link or "link unavailable" note.
+  const known = isMissingIdentifier(reported) ? undefined : reported;
+  const value = kind === "address" && chain === "neo_n3" ? known : formatHex(known);
   const [url, setUrl] = useState<string | undefined>();
   useEffect(() => {
     let active = true;

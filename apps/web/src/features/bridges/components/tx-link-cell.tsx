@@ -4,7 +4,7 @@ import {
   getExplorerTxUrl,
 } from "../lib/bridge-explorer-links";
 import { shortenTxHash } from "../lib/bridge-history-formatters";
-import { formatHex } from "../lib/hex";
+import { formatHex, isMissingIdentifier } from "../lib/hex";
 
 import type { ChainId } from "../types/bridge";
 
@@ -28,7 +28,7 @@ interface TxLinkCellProps {
  * Renders a dash placeholder when no tx hash is available, and no link for malformed text.
  */
 export function TxLinkCell({ txHash: value, chainId }: TxLinkCellProps) {
-  const txHash = formatHex(value);
+  const txHash = isMissingIdentifier(value) ? undefined : formatHex(value);
   if (!txHash) {
     return <span className="text-muted-foreground select-none">—</span>;
   }
