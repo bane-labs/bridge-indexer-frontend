@@ -33,7 +33,10 @@ export type BackendOperationLifecycle = Pick<
   | "execution_tx_hash"
   | "message"
   | "lifecycle"
+  | "amount_format"
 >;
+/** How to render `amount` (backend #32). Absent on messages, unlisted pairs and older backends. */
+export type BackendAmountFormat = NonNullable<GeneratedOperation["amount_format"]>;
 export type BackendLifecycleEvidence = components["schemas"]["internal_api.Evidence"];
 
 export interface BackendBridgeOperation extends BackendOperationLifecycle {

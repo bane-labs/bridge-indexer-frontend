@@ -31,9 +31,10 @@ This generates TypeScript types from the OpenAPI spec:
 
 `/operations` and `/operations/{nonce}`, with the schemas they reference, are copied unchanged from
 the bridge indexer backend's Swagger 2.0 contract (`docs/swagger/swagger.json` at backend commit
-`4addc5b`, PR #44) after a mechanical conversion with `swagger2openapi@7.0.8`. To update them,
-convert the backend's current `swagger.json` the same way, replace those two paths and their
-referenced schemas here, and run `pnpm api:gen`. Do not edit them by hand.
+`556dfb8`, branch `feat/32-bridge-amount-metadata` for issue #32) after a mechanical conversion with
+`swagger2openapi@7.0.8`. To update them, convert the backend's current `swagger.json` the same way,
+replace those two paths and their referenced schemas here, and run `pnpm api:gen`. Do not edit them
+by hand.
 
 ## Example API Spec
 
