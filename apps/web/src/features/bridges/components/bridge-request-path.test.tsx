@@ -105,12 +105,12 @@ test("detail cards render backend state when history is empty and indexer state 
   expect(screen.getByText("Block #123")).toBeInTheDocument();
   expect(screen.getByLabelText("Indexer: Unknown")).toBeInTheDocument();
   expect(screen.getByText("Block Unavailable")).toBeInTheDocument();
-  expect(screen.getByText("Observed Unavailable")).toBeInTheDocument();
+  expect(screen.getByText("Block time Unavailable")).toBeInTheDocument();
   expect(screen.getByText("source")).toBeInTheDocument();
   expect(screen.getByText("destination")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Observed bridge state" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Configuration" })).toBeInTheDocument();
-  expect(screen.getByText(/contract configuration is unavailable/i)).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Configuration" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/contract configuration/i)).not.toBeInTheDocument();
   expect(screen.getByLabelText("Operation: Pending")).toBeInTheDocument();
   expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Copy source state root" })).toBeInTheDocument();
@@ -210,7 +210,7 @@ test.each(["native", "message"] as const)(
     ).toBeInTheDocument();
     expect(await screen.findByText("42")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Token pair identity" })).not.toBeInTheDocument();
-    expect(screen.getByText(/contract configuration is unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Configuration" })).not.toBeInTheDocument();
   }
 );
 
@@ -643,4 +643,88 @@ test("a symbol page with two pairs in one direction shows a card per pair with s
   expect(within(state).queryByText("77")).not.toBeInTheDocument();
   expect(within(state).getAllByLabelText(/^Operation: /)).toHaveLength(2);
   expect(state.querySelector(".lg\\:inline")).toBeNull();
+});
+
+test.each([
+  ["n3-to-x", detailSync, "Neo N3", "Neo X"],
+  ["x-to-n3", reverseDetailSync, "Neo X", "Neo N3"],
+] as const)(
+  "%s labels the latest source request and destination relay by chain, with block times",
+  async (direction, sync, source, destination) => {
+    server.use(
+      rest.get("*/sync/instances", (_req, res, ctx) =>
+        res(
+          ctx.json([
+            {
+              ...sync,
+              dst_block_number: 456,
+              dst_observed_at: "2026-11-19T08:00:00Z",
+            },
+          ])
+        )
+      ),
+      rest.get("*/indexer/state", (_req, res, ctx) => res(ctx.json(liveIndexerState)))
+    );
+    renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" direction={direction} />);
+    const state = await screen.findByRole("region", { name: "Observed bridge state" });
+    expect(
+      within(state).getByText(
+        "Block times are the on-chain times of the latest indexed events. Old activity alone does not mean indexing is stale."
+      )
+    ).toBeInTheDocument();
+    // Each block is its heading's container; headings, not landmarks, so pairs never repeat regions.
+    const request = within(state).getByRole("heading", {
+      name: `Latest source request · ${source}`,
+    }).parentElement!;
+    const relay = within(state).getByRole("heading", {
+      name: `Latest destination relay · ${destination}`,
+    }).parentElement!;
+    expect(request).not.toHaveClass("text-right");
+    expect(relay).toHaveClass("text-right");
+    expect(within(request).getByText("Block #123")).toBeInTheDocument();
+    expect(within(request).getByTitle(sync.src_observed_at!)).toHaveTextContent(/^Block time /);
+    expect(within(relay).getByText("Block #456")).toBeInTheDocument();
+    expect(within(relay).getByTitle("2026-11-19T08:00:00Z")).toHaveTextContent(/^Block time /);
+    expect(within(state).queryByText(/observation$/)).not.toBeInTheDocument();
+    expect(within(state).queryByText(/^Observed (Unavailable|\d)/)).not.toBeInTheDocument();
+
+    // Liveness stays its own block, apart from the event details, with the destination on the right.
+    const liveness = (await within(state).findByRole("heading", { name: "Indexer liveness" }))
+      .parentElement!;
+    expect(within(state).queryAllByRole("region")).toHaveLength(0);
+    expect(liveness).not.toContainElement(request);
+    expect(liveness).not.toContainElement(relay);
+    expect(within(liveness).getByText(destination).parentElement).toHaveClass("text-right");
+    expect(within(liveness).getByText(source).parentElement).not.toHaveClass("text-right");
+  }
+);
+
+test("block zero and a synthetic destination are shown as reported, not replaced", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) =>
+      res(
+        ctx.json([
+          {
+            ...detailSync,
+            src_block_number: 0,
+            src_observed_at: "2026-11-19T09:00:00Z",
+            dst_synthetic: true,
+            dst_block_number: undefined,
+            dst_observed_at: undefined,
+          },
+        ])
+      )
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const request = (await screen.findByRole("heading", { name: "Latest source request · Neo N3" }))
+    .parentElement!;
+  expect(within(request).getByText("Block #0")).toBeInTheDocument();
+  expect(within(request).getByTitle("2026-11-19T09:00:00Z")).toHaveTextContent(/^Block time /);
+  const relay = screen.getByRole("heading", {
+    name: "Latest destination relay · Neo X",
+  }).parentElement!;
+  expect(within(relay).getByText("Block Unavailable")).toBeInTheDocument();
+  expect(within(relay).getByText("Block time Unavailable")).toBeInTheDocument();
+  expect(within(relay).getByText("Synthetic destination observation")).toBeInTheDocument();
 });
