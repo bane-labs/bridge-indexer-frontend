@@ -118,7 +118,7 @@ test("opens from the row, preserves links, closes with Escape, and restores focu
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
 
-  await user.click(screen.getByRole("link", { name: /^Transaction 0xcccccccc/ }));
+  await user.click(screen.getByRole("link", { name: /transaction 0xcccccccc/ }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(screen.getByText("Pending (reported)"));
   expect(screen.getByRole("dialog")).toBeInTheDocument();

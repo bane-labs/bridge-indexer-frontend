@@ -163,7 +163,7 @@ test("an executable message read from the destination Store withholds the sender
   expect(within(table).getByRole("columnheader", { name: "Execution Tx" })).toBeInTheDocument();
   expect(within(table).getByText("Execute")).toBeInTheDocument();
   // Neo N3 relay link for an X → N3 message.
-  expect(within(table).getByRole("link", { name: /Transaction 0xdef33b86/ })).toHaveAttribute(
+  expect(within(table).getByRole("link", { name: /transaction 0xdef33b86/ })).toHaveAttribute(
     "href",
     `https://dora.coz.io/transaction/neo3/mainnet/0x${recordedExecutableMessage.settlement_tx_hash}`
   );

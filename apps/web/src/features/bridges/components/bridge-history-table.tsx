@@ -106,7 +106,8 @@ export function BridgeHistoryTable({
   return (
     <>
       <div className="bg-card overflow-x-auto rounded-lg border shadow-sm">
-        <Table>
+        {/* Tighter than the shared px-4 so typical rows fit; wide tables still scroll. */}
+        <Table className="[&_td]:px-3 [&_th]:px-3">
           {lifecycle ? (
             <>
               <TableHeader className="bg-muted sticky top-0 z-10">
