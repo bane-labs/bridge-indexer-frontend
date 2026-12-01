@@ -11,7 +11,18 @@ import {
   syntheticResultMessage,
   syntheticStoreMessage,
 } from "@/test/fixtures/operation-lifecycle";
+import {
+  executedPastDeadlineMessage,
+  expiredN3ToNeoXMessage,
+  expiredNeoXToN3Message,
+  legacyUnexecutedMessage,
+  notApplicableMessage,
+  openN3ToNeoXMessage,
+  unknownAvailabilityMessage,
+  unprovenExpiryMessage,
+} from "@/test/fixtures/execution-availability";
 
+import { formatTimestamp } from "./formatters";
 import {
   describeMessageType,
   describeOutcome,
@@ -115,9 +126,11 @@ test("does not label a claimable Claimable without proven non-execution", () => 
   expect(describeOutcome(noEvidence).label).toBe("Not executed");
 });
 
-test("an executable message awaiting execution needs a proven negative after arrival", () => {
+test("a relayed message without execution is neutral, never awaiting execution", () => {
+  // Older responses carry no expiry evidence: the window may already have closed.
   const proven = { ...recordedExecutableMessage, executionStatus: "not_executed" as const };
-  expect(describeOutcome(proven).label).toBe("Awaiting execution");
+  expect(proven.settlementStatus).toBe("settled");
+  expect(describeOutcome(proven)).toEqual({ label: "Not executed", tone: "secondary" });
 });
 
 test("a successful or unreported target result keeps the execution recorded", () => {
@@ -174,4 +187,109 @@ test("legacy responses have no lifecycle and are never projected from legacy fie
   expect(hasLifecycle(productionLegacyOperation)).toBe(false);
   expect(describeRelay(productionLegacyOperation).label).toBe("Unknown");
   expect(describeOutcome(productionLegacyOperation).label).toBe("Unknown");
+});
+
+describe("message execution availability (backend #55)", () => {
+  test.each([
+    [
+      "Neo X → N3 message 14, expired",
+      expiredNeoXToN3Message,
+      "Expired — not executed",
+      "secondary",
+      "Window closed",
+    ],
+    [
+      "N3 → Neo X message 3, expired",
+      expiredN3ToNeoXMessage,
+      "Expired — not executed",
+      "secondary",
+      "Window closed",
+    ],
+    [
+      "N3 → Neo X, window open",
+      openN3ToNeoXMessage,
+      "Not executed — execution window open",
+      "info",
+      "Window open until",
+    ],
+    [
+      "Neo X → N3 message 13, executed past its deadline",
+      executedPastDeadlineMessage,
+      "Executed",
+      "success",
+      undefined,
+    ],
+    ["coverage not proven", unknownAvailabilityMessage, "Unknown", "unknown", undefined],
+    ["deadline passed, expiry not proven", unprovenExpiryMessage, "Unknown", "unknown", undefined],
+    ["store-only", notApplicableMessage, "Not applicable", "secondary", undefined],
+    ["older backend", legacyUnexecutedMessage, "Not executed", "secondary", undefined],
+  ] as const)("%s", (_name, op, label, tone, notePrefix) => {
+    const outcome = describeOutcome(op);
+    expect(outcome.label).toBe(label);
+    expect(outcome.tone).toBe(tone);
+    if (notePrefix) {
+      expect(outcome.note).toBe(`${notePrefix} ${formatTimestamp(op.executionDeadline!, true)}`);
+    } else {
+      expect(outcome.note).toBeUndefined();
+    }
+    // Nothing but an open window may read as executable later.
+    if (op.executionAvailability !== "open") expect(outcome.label).not.toMatch(/await|open/i);
+    // Relay status stays separate from execution availability.
+    expect(describeRelay(op).label).toBe("Relayed");
+  });
+
+  describe("the browser clock never changes the backend's availability", () => {
+    afterEach(() => jest.useRealTimers());
+
+    test.each([
+      [
+        "1 ms after an open deadline",
+        openN3ToNeoXMessage,
+        "2026-12-05T12:00:00.001Z",
+        "Not executed — execution window open",
+      ],
+      [
+        "exactly at an open deadline",
+        openN3ToNeoXMessage,
+        "2026-12-05T12:00:00.000Z",
+        "Not executed — execution window open",
+      ],
+      [
+        "1 ms after an unproven deadline",
+        unprovenExpiryMessage,
+        "2026-11-22T09:47:42.147Z",
+        "Unknown",
+      ],
+      [
+        "before an expired deadline",
+        expiredNeoXToN3Message,
+        "2026-11-22T09:47:42.145Z",
+        "Expired — not executed",
+      ],
+      [
+        "long after an executed message's deadline",
+        executedPastDeadlineMessage,
+        "2030-01-01T00:00:00Z",
+        "Executed",
+      ],
+    ] as const)("%s", (_name, op, now, label) => {
+      jest.useFakeTimers().setSystemTime(new Date(now));
+      expect(describeOutcome(op).label).toBe(label);
+    });
+  });
+
+  test("an asset keeps its own outcome; its not_applicable availability is not a message state", () => {
+    const asset = {
+      ...recordedTokenClaim,
+      executionAvailability: "not_applicable" as const,
+      executionDeadline: null,
+    };
+    expect(describeOutcome(asset).label).toBe(describeOutcome(recordedTokenClaim).label);
+    expect(describeOutcome(asset).label).not.toBe("Not applicable");
+  });
+
+  test("a value this frontend does not know falls back to executionStatus, never to awaiting", () => {
+    const future = { ...expiredNeoXToN3Message, executionAvailability: "retired" as "expired" };
+    expect(describeOutcome(future).label).toBe("Not executed");
+  });
 });

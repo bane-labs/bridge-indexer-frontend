@@ -132,6 +132,26 @@ function TimeValue({ value }: { value?: string }) {
 }
 
 const UNKNOWN = <span className="text-muted-foreground italic">Unknown</span>;
+
+/** The deadline the destination contract recorded at arrival (backend #55), as reported. */
+function ExecutionDeadline({ op }: { op: BackendBridgeOperation }) {
+  const deadline = op.executionDeadline;
+  if (deadline === null) return <span className="text-muted-foreground">Not applicable</span>;
+  if (deadline === undefined) return UNKNOWN;
+  const source = op.lifecycle?.execution_deadline;
+  return (
+    <span className="flex flex-col gap-0.5">
+      <time dateTime={deadline} title={deadline}>
+        {formatTimestamp(deadline, true)}
+      </time>
+      <span className="text-muted-foreground text-xs">
+        Recorded by the destination contract when the message arrived
+        {source?.method && `; read via ${source.method}`}
+        {source?.read_at && ` on ${formatTimestamp(source.read_at, true)}`}
+      </span>
+    </span>
+  );
+}
 const TARGET_RESULT = { true: "Succeeded", false: "Failed" } as const;
 const NOT_APPLICABLE = <span className="text-muted-foreground">Not applicable</span>;
 
@@ -245,6 +265,11 @@ function LifecycleSections({
               {success === undefined
                 ? "Not reported as success or failure by this chain's Execution event"
                 : TARGET_RESULT[`${success}`]}
+            </Field>
+          )}
+          {isMessage && op.executionAvailability !== undefined && (
+            <Field label="Execution deadline">
+              <ExecutionDeadline op={op} />
             </Field>
           )}
           {!isMessage && evidence?.claimable && (
