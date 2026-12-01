@@ -3,18 +3,10 @@ import type {
   BackendDirectionalInstanceSync,
   BackendIndexerStateResponse,
   BackendLegacyHealth,
-  BackendOperationalHealth,
 } from "@/features/bridges/types/backend-api";
 
-export const startupHealth: BackendOperationalHealth = {
-  apiVersion: "v1",
-  overallStatus: "unknown",
-  checkedAt: null,
-  summary: "Waiting for observations.",
-  issueCount: 0,
-  issues: [],
-  bridges: [],
-};
+/** The startup response as backend main sends it, deprecated `status` included. */
+export { startupOperationalHealth as startupHealth } from "./operational-health";
 export const legacyBridgeHealth: BackendLegacyHealth = {
   status: "healthy",
   updated_at: "2026-11-19T10:00:00Z",
