@@ -109,8 +109,8 @@ test("detail cards render backend state when history is empty and indexer state 
   expect(screen.getByText("source")).toBeInTheDocument();
   expect(screen.getByText("destination")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Observed bridge state" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Configuration" })).toBeInTheDocument();
-  expect(screen.getByText(/contract configuration is unavailable/i)).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Configuration" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/contract configuration/i)).not.toBeInTheDocument();
   expect(screen.getByLabelText("Operation: Pending")).toBeInTheDocument();
   expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Copy source state root" })).toBeInTheDocument();
@@ -210,7 +210,7 @@ test.each(["native", "message"] as const)(
     ).toBeInTheDocument();
     expect(await screen.findByText("42")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Token pair identity" })).not.toBeInTheDocument();
-    expect(screen.getByText(/contract configuration is unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Configuration" })).not.toBeInTheDocument();
   }
 );
 

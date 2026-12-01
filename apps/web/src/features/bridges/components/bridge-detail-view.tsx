@@ -169,15 +169,6 @@ export function BridgeDetailView({
         {stateContent}
       </section>
 
-      <section aria-labelledby="bridge-configuration-heading" className="mb-8 space-y-2">
-        <h2 id="bridge-configuration-heading" className="text-lg font-semibold">
-          Configuration
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          Contract configuration is unavailable from the backend API for this bridge.
-        </p>
-      </section>
-
       {historyContent}
     </>
   );
