@@ -164,11 +164,19 @@ export interface paths {
     /**
      * Get operations by nonce
      * @description Returns all bridge operations matching the given nonce across all bridge types, directions and token pairs,
-     *     each with the lifecycle projection described for GET /operations.
+     *     each with the lifecycle projection described for GET /operations. A nonce alone is not an identity:
+     *     every bridge type and direction has its own nonces. With bridge_type and direction (both required
+     *     together) it returns that identity only (every token pair of a token nonce), read by key without
+     *     scanning other operations; use them to follow message.result_messages and message.related_message.
      */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Exact identity: bridge type (with direction) */
+          bridge_type?: "native" | "token" | "message";
+          /** @description Exact identity: direction (with bridge_type) */
+          direction?: "deposit" | "withdrawal";
+        };
         header?: never;
         path: {
           /** @description Operation nonce */
@@ -582,6 +590,42 @@ export interface components {
       position?: string;
       tx_hash?: string;
     };
+    "internal_api.ExecutionResult": {
+      /**
+       * @description Chain that executed the message: "neo_x" (N3 to Neo X messages) or
+       *     "neo_n3" (Neo X to N3 messages).
+       * @enum {string}
+       */
+      chain?: "neo_x" | "neo_n3";
+      /**
+       * @description N3 only: the number of Execution events. 1: the result was emitted
+       *     whole. More: its StdLib serialization exceeded the contract's
+       *     maxMessageSize, was emitted in chunks, and result is reassembled
+       *     from them.
+       */
+      chunks?: number;
+      /**
+       * @description N3 only: the value the target method returned, as a typed stack item
+       *     in neo-go typed JSON (ByteString and Buffer values base64; a void
+       *     method gives {"type":"Any"}). N3 has no success flag and none is
+       *     derived: a returned Boolean false is a successful call's value. A
+       *     target invocation that faults or aborts is not caught by the bridge,
+       *     so no execution is committed and there is no result.
+       */
+      result?: Record<string, unknown>;
+      /**
+       * @description Neo X only: the call's raw return data (revert data when it failed),
+       *     hex with 0x prefix; "0x" is empty.
+       */
+      return_data?: string;
+      /**
+       * @description Neo X only: the contract's success flag for the target call. False
+       *     when the call failed and the message allowed failure; the execution
+       *     is still committed. A failing call that was not allowed to fail
+       *     reverts the execution, which then does not happen.
+       */
+      success?: boolean;
+    };
     "internal_api.LifecycleInfo": {
       /** @description Later successful claim, or null. */
       claim?: components["schemas"]["internal_api.Evidence"] | null;
@@ -606,6 +650,11 @@ export interface components {
       unknown?: string[];
     };
     "internal_api.MessageInfo": {
+      /**
+       * @description The result emitted when the message executed. Present with execution
+       *     evidence, whatever metadata.store_result says.
+       */
+      execution_result?: components["schemas"]["internal_api.ExecutionResult"];
       /** @description Decoded metadata. */
       metadata?: components["schemas"]["internal_api.MessageMetadata"];
       /** @description Raw encoded metadata, hex with 0x prefix (ABI on Neo X, StdLib-serialized on N3). */
@@ -627,6 +676,17 @@ export interface components {
        */
       raw_hex?: string;
       /**
+       * @description Result messages: the executable message this one answers. Absent
+       *     when its metadata is unknown.
+       */
+      related_message?: components["schemas"]["internal_api.RelatedMessage"];
+      /**
+       * @description Executable messages: the result messages sent back, and whether the
+       *     lookup is complete. Also given when the type is not indexed but
+       *     execution evidence or an indexed result message shows it executable.
+       */
+      result_messages?: components["schemas"]["internal_api.ResultMessages"];
+      /**
        * @description "execute", "store" or "return". Absent: unknown.
        * @enum {string}
        */
@@ -637,7 +697,12 @@ export interface components {
       related_message_nonce?: string;
       /** @description Neo X address or N3 script hash (LE); only from source MessageSend metadata */
       sender?: string;
-      /** @description Executable messages: whether the execution result is sent back. */
+      /**
+       * @description Executable messages: whether the destination contract stores the
+       *     execution result. Only a stored result can later be sent back, by
+       *     anyone calling sendResultMessage; storing it never sends it. The
+       *     emitted result (execution_result) is observable either way.
+       */
       store_result?: boolean;
       /**
        * @description Unix seconds when the message was sent. N3-origin metadata carries
@@ -732,6 +797,62 @@ export interface components {
     "internal_api.OperationsResponse": {
       operations?: components["schemas"]["internal_api.Operation"][];
       total?: number;
+    };
+    "internal_api.RelatedMessage": {
+      /** @enum {unknown} */
+      direction?: "deposit" | "withdrawal";
+      /** @description Whether the original's operation record is stored. */
+      found?: boolean;
+      nonce?: number;
+    };
+    "internal_api.ResultMessage": {
+      /**
+       * @description Identity of the result message: bridge_type message, this direction
+       *     and nonce (GET /operations/{nonce}?bridge_type=message&direction=…).
+       * @enum {unknown}
+       */
+      direction?: "deposit" | "withdrawal";
+      /** @description Whether its operation record is stored. */
+      found?: boolean;
+      /**
+       * @description Where its related nonce was read: "source" (MessageSend) or
+       *     "destination_store" (Store metadata).
+       * @enum {string}
+       */
+      metadata_source?: "source" | "destination_store";
+      nonce?: number;
+      /**
+       * Format: date-time
+       * @description Block time and transaction of its arrival; present when settled.
+       */
+      settledAt?: string;
+      /**
+       * @description Its arrival, as the operation's own settlementStatus: "settled", or
+       *     "not_settled" only on proven destination coverage. Absent: unknown.
+       * @enum {string}
+       */
+      settlementStatus?: "settled" | "not_settled";
+      settlement_tx_hash?: string;
+    };
+    "internal_api.ResultMessages": {
+      /** @description Result messages whose metadata names this message, by nonce. */
+      items?: components["schemas"]["internal_api.ResultMessage"][];
+      /**
+       * @description "complete": every result message sent from searched_chain up to
+       *     searched_through is listed. "incomplete": items may be missing (see
+       *     lookup_reason); the items found are still listed.
+       * @enum {string}
+       */
+      lookup?: "complete" | "incomplete";
+      lookup_reason?: string;
+      /**
+       * @description The chain result messages are sent from: the one that executed this
+       *     message.
+       * @enum {string}
+       */
+      searched_chain?: "neo_x" | "neo_n3";
+      /** @description Block height through which the search is complete; with "complete". */
+      searched_through?: number;
     };
   };
   responses: {
