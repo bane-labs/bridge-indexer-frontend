@@ -12,7 +12,8 @@ const VERDICTS = {
 };
 
 export function OperationalHealthSummary({ health }: { health: BridgeDashboardSummary["health"] }) {
-  if (health && typeof health !== "string" && "status" in health) {
+  // Classified upstream: only a pre-v1 response lacks overallStatus.
+  if (health && typeof health !== "string" && !("overallStatus" in health)) {
     return <LegacyPauseSummary health={health} />;
   }
   return (
@@ -56,7 +57,7 @@ export function OperationalHealthSummary({ health }: { health: BridgeDashboardSu
           {health.bridges.length > 0 && (
             <ul aria-label="Bridge directions" className="grid gap-1 text-sm sm:grid-cols-2">
               {health.bridges.flatMap((bridge) =>
-                bridge.directions.map((direction) => (
+                (bridge.directions ?? []).map((direction) => (
                   <li key={`${bridge.bridgeType}-${direction.srcChain}-${direction.dstChain}`}>
                     <span className="capitalize">{bridge.bridgeType}</span>{" "}
                     {getDirectionLabel(

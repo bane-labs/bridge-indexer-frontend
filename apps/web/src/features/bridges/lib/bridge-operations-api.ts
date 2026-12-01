@@ -4,9 +4,9 @@ import type {
   BackendBridgeOperation,
   BackendBridgeType,
   BackendDirectionalInstanceSync,
+  BackendHealthResponse,
   BackendIndexerStateResponse,
   BackendOperationsResponse,
-  BackendOverallHealth,
 } from "../types/backend-api";
 
 /**
@@ -64,8 +64,8 @@ export async function fetchSyncInstances(): Promise<BackendDirectionalInstanceSy
 /**
  * Fetches overall bridge health from the backend (server-side).
  */
-export async function fetchHealth(): Promise<BackendOverallHealth> {
-  return serverApiGet<BackendOverallHealth>("/health", {
+export async function fetchHealth(): Promise<BackendHealthResponse> {
+  return serverApiGet<BackendHealthResponse>("/health", {
     cache: "no-store",
   });
 }

@@ -23,6 +23,7 @@ import {
   otherStateRoot,
   mismatchedStateRoot,
 } from "@/test/fixtures/bridge-health";
+import { healthyOperationalHealth } from "@/test/fixtures/operational-health";
 import {
   legacyCompletedWithoutEvidence,
   recordedRawMessageNeoX,
@@ -69,7 +70,38 @@ test("shows startup health with zero sync instances", async () => {
   server.use(rest.get("*/health", (_req, res, ctx) => res(ctx.json(startupHealth))));
   renderWithProviders(<BridgeDashboardClient />);
   expect(await screen.findByText("Health unknown")).toBeInTheDocument();
-  expect(screen.getByText("Waiting for the first health check.")).toBeInTheDocument();
+  expect(screen.getAllByText("Waiting for the first health check.").length).toBeGreaterThan(0);
+  // The startup body also carries the deprecated status; it must not fall back to legacy.
+  expect(startupHealth.status).toBe("healthy");
+  expect(screen.queryByRole("region", { name: "Bridge pauses" })).not.toBeInTheDocument();
+});
+
+test("an operational response with the deprecated status shows the operational verdict", async () => {
+  const response = {
+    ...healthyOperationalHealth,
+    overallStatus: "unhealthy",
+    summary: "Neo X indexed height has not advanced while the chain tip is ahead.",
+    // The deprecated pre-v1 verdict disagrees; the operational one is authoritative.
+    status: "healthy",
+  };
+  server.use(rest.get("*/health", (_req, res, ctx) => res(ctx.json(response))));
+  renderWithProviders(<BridgeDashboardClient />);
+  expect(await screen.findByText("Unhealthy")).toBeInTheDocument();
+  expect(
+    screen.getByText("Neo X indexed height has not advanced while the chain tip is ahead.")
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Bridge pauses" })).not.toBeInTheDocument();
+  expect(screen.queryByText("All directions unpaused")).not.toBeInTheDocument();
+});
+
+test.each([
+  ["an unknown API version", { ...healthyOperationalHealth, apiVersion: "v2" }],
+  ["operational fields without issues", { ...healthyOperationalHealth, issues: undefined }],
+])("%s is unrecognized, not read as a legacy pause view", async (_name, response) => {
+  server.use(rest.get("*/health", (_req, res, ctx) => res(ctx.json(response))));
+  renderWithProviders(<BridgeDashboardClient />);
+  expect(await screen.findByText(/^Operational health is unavailable/)).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Bridge pauses" })).not.toBeInTheDocument();
 });
 
 test("shows the current backend verdict with zero sync instances", async () => {

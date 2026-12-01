@@ -23,6 +23,7 @@ const snapshot: BackendOperationalHealth = {
       message: "Neo X indexing has stalled.",
     },
   ],
+  chains: {},
   bridges: [
     {
       bridgeType: "native",

@@ -2,9 +2,9 @@ import type {
   BackendBridgeOperation,
   BackendBridgeType,
   BackendDirectionalInstanceSync,
+  BackendHealthResponse,
   BackendIndexerStateResponse,
   BackendOperationsResponse,
-  BackendOverallHealth,
 } from "../types/backend-api";
 
 export type { BackendBridgeOperation, BackendBridgeType, BackendOperationsResponse };
@@ -75,8 +75,8 @@ export async function fetchSyncInstancesViaClient(
  */
 export async function fetchHealthViaClient(
   api: BridgeOperationsApiClient
-): Promise<BackendOverallHealth> {
-  return api.get<BackendOverallHealth>("/health", { skipAuth: true });
+): Promise<BackendHealthResponse> {
+  return api.get<BackendHealthResponse>("/health", { skipAuth: true });
 }
 
 /**
