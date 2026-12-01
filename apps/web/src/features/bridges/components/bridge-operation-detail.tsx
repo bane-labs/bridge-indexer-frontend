@@ -218,7 +218,10 @@ function ExecutionWindow({ op }: { op: BackendBridgeOperation }) {
   );
 }
 
-const TARGET_RESULT = { true: "Succeeded", false: "Failed" } as const;
+const TARGET_CALL = {
+  true: "Succeeded",
+  false: "Target call failed; execution committed",
+} as const;
 const NOT_APPLICABLE = <span className="text-muted-foreground">Not applicable</span>;
 
 /** Unknown when absent, Not applicable when null, an explicit None when proven negative. */
@@ -269,8 +272,6 @@ function LifecycleSections({
       )}
     </>
   );
-  const success = targetCallSucceeded(evidence?.execution);
-
   return (
     <>
       <section aria-labelledby="operation-relay" className="space-y-3 border-t pt-5">
@@ -320,6 +321,7 @@ function LifecycleSections({
             : "Distribution during the relay, or a later claim."}
         </p>
         {isMessage && <ExecutionWindow op={op} />}
+        {isMessage && <ExecutionResult op={op} />}
         <dl className="grid gap-4">
           <Field label={isMessage ? "Execution status" : "Outcome"}>
             <LifecycleBadge value={describeOutcome(op)} />
@@ -327,13 +329,6 @@ function LifecycleSections({
           <Field label={outcomeTransactionLabel(op)}>
             {projected(op.executionStatus, notExecuted, outcomeTx)}
           </Field>
-          {isMessage && op.executionStatus === "executed" && (
-            <Field label="Target call result">
-              {success === undefined
-                ? "Not reported as success or failure by this chain's Execution event"
-                : TARGET_RESULT[`${success}`]}
-            </Field>
-          )}
           {!isMessage && evidence?.claimable && (
             <Field label="Made claimable in">
               <ExplorerValue
@@ -405,7 +400,14 @@ function MessageSection({ op, sourceChain }: { op: BackendBridgeOperation; sourc
           )}
         </Field>
         {metadata?.store_result !== undefined && (
-          <Field label="Result requested">{metadata.store_result ? "Yes" : "No"}</Field>
+          <Field label="Result storage requested (store_result)">
+            {metadata.store_result ? "Yes" : "No"}
+            <span className="text-muted-foreground mt-1 block text-xs">
+              {metadata.store_result
+                ? "The destination contract stores the execution result, so anyone can later send it back in a separate result-send transaction. Nothing is sent back automatically."
+                : "The result is not stored, so no result message can be sent for it. The execution result is still emitted on chain."}
+            </span>
+          </Field>
         )}
         {metadata?.related_message_nonce !== undefined && (
           <Field label="Result for message nonce">{metadata.related_message_nonce}</Field>
@@ -415,6 +417,137 @@ function MessageSection({ op, sourceChain }: { op: BackendBridgeOperation; sourc
         </Field>
       </dl>
     </section>
+  );
+}
+
+/** Raw bytes as reported, with their length, a contained scroll area and a copy control. */
+function BytesValue({ value, label }: { value?: string; label: string }) {
+  if (value === undefined) return undefined;
+  const hex = value.replace(/^0x/i, "");
+  if (hex === "") return <span>Empty (0 bytes)</span>;
+  const size = hex.length % 2 === 0 ? `${hex.length / 2} bytes` : `${hex.length} hex digits`;
+  return <DataBlock text={value} label={label} caption={size} />;
+}
+
+function DataBlock({ text, label, caption }: { text: string; label: string; caption?: string }) {
+  return (
+    <span className="flex flex-col gap-1">
+      {caption && <span className="text-muted-foreground text-xs">{caption}</span>}
+      <span className="flex items-start gap-1">
+        <code
+          className="bg-muted block max-h-48 min-w-0 flex-1 overflow-y-auto rounded p-2 font-mono text-xs break-all whitespace-pre-wrap"
+          // A scrollable region must be keyboard-focusable (axe scrollable-region-focusable).
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          role="region"
+          aria-label={label}
+        >
+          {text}
+        </code>
+        <CopyButton text={text} label={`Copy ${label}`} />
+      </span>
+    </span>
+  );
+}
+
+interface TypedItem {
+  type?: unknown;
+  value?: unknown;
+}
+
+/** A scalar N3 stack item as returned; containers are shown by the full typed JSON. */
+function typedScalar(item: TypedItem): React.ReactNode {
+  if (item.type === "Any") return "Null (Any: a void method or a null return)";
+  if (item.type === "Boolean" && typeof item.value === "boolean") return String(item.value);
+  if (item.type === "Integer" && typeof item.value === "string") return item.value;
+  if ((item.type === "ByteString" || item.type === "Buffer") && typeof item.value === "string") {
+    return item.value === "" ? "Empty (0 bytes)" : `${item.value} (base64)`;
+  }
+  return undefined;
+}
+
+function ResultFrame({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div
+      role="group"
+      aria-labelledby="execution-result"
+      className="space-y-2 rounded-md border p-3"
+    >
+      <p id="execution-result" className="font-semibold">
+        {title}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The execution result as the backend reports it (backend PR #58), uninterpreted. Neo X has a
+ * success flag beside the return bytes; N3 reports only the returned value, so none is shown.
+ */
+function ExecutionResult({ op }: { op: BackendBridgeOperation }) {
+  const result = op.message?.execution_result;
+  if (!result) {
+    if (op.executionStatus !== "executed") return null;
+    // Older backends: the Neo X Execution event's flag, when its evidence carries one.
+    const success = targetCallSucceeded(op.lifecycle?.execution);
+    return (
+      <ResultFrame title="Execution result">
+        <p className="text-muted-foreground">Not available in this response.</p>
+        {success !== undefined && (
+          <dl>
+            <Field label="Target call">{TARGET_CALL[`${success}`]}</Field>
+          </dl>
+        )}
+      </ResultFrame>
+    );
+  }
+  if (result.chain === "neo_x") {
+    return (
+      <ResultFrame title="Execution result · Neo X">
+        <dl className="grid gap-3">
+          <Field label="Target call">
+            {result.success === undefined ? undefined : TARGET_CALL[`${result.success}`]}
+          </Field>
+          <Field label={result.success === false ? "Return data (revert data)" : "Return data"}>
+            <BytesValue value={result.return_data} label="return data" />
+          </Field>
+        </dl>
+      </ResultFrame>
+    );
+  }
+  if (result.chain !== "neo_n3") {
+    // A chain this frontend does not know: shown as reported, with no assumed semantics.
+    return (
+      <ResultFrame title="Execution result">
+        <DataBlock text={JSON.stringify(result, null, 2)} label="execution result JSON" />
+      </ResultFrame>
+    );
+  }
+  const item = result.result as TypedItem | undefined;
+  return (
+    <ResultFrame title="Execution result · Neo N3">
+      <p className="text-muted-foreground text-xs">
+        N3 reports the value the target method returned. It has no success flag: a returned false is
+        a value, not a failed execution.
+      </p>
+      <dl className="grid gap-3">
+        <Field label="Returned type">
+          {typeof item?.type === "string" ? item.type : undefined}
+        </Field>
+        {item && typedScalar(item) !== undefined && (
+          <Field label="Returned value">
+            <code className="font-mono text-sm">{typedScalar(item)}</code>
+          </Field>
+        )}
+        <Field label="Typed result (JSON)">
+          {item && <DataBlock text={JSON.stringify(item, null, 2)} label="typed result JSON" />}
+        </Field>
+        {result.chunks !== undefined && result.chunks > 1 && (
+          <Field label="Emitted as">Reassembled from {result.chunks} Execution events</Field>
+        )}
+      </dl>
+    </ResultFrame>
   );
 }
 
