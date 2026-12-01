@@ -110,3 +110,16 @@ test("an unlinkable value is abbreviated visually but read and titled in full", 
   expect(within(value).getByText("not-a-…alue")).toHaveAttribute("aria-hidden", "true");
   expect(within(value).getByText(malformed)).toHaveClass("sr-only");
 });
+
+test("history cells use tighter padding without truncating amounts", () => {
+  render({
+    ...detailOperation,
+    bridge_type: "native",
+    amount: "123456789012345678901234567890",
+    amount_format: { amount_decimals: 8 },
+  });
+  expect(screen.getByRole("table")).toHaveClass("[&_td]:px-3", "[&_th]:px-3");
+  const amount = cell("Amount");
+  expect(amount).toHaveClass("text-right", "whitespace-nowrap");
+  expect(amount).toHaveTextContent("1,234,567,890,123,456,789,012.3456789");
+});
