@@ -163,8 +163,8 @@ export function BridgeDetailView({
           Observed bridge state
         </h2>
         <p className="text-muted-foreground text-sm">
-          Bridge observations are event times. An older observation alone does not establish indexer
-          lag.
+          Block times are the on-chain times of the latest indexed events. Old activity alone does
+          not mean indexing is stale.
         </p>
         {stateContent}
       </section>
@@ -286,22 +286,13 @@ function DirectionSyncCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          {[status.source, status.destination].map((side, index) => (
-            <div key={index} className="text-muted-foreground space-y-0.5">
-              <p>{index === 0 ? "Source observation" : "Destination observation"}</p>
-              <div>
-                Block{" "}
-                {side.blockNumber === undefined
-                  ? "Unavailable"
-                  : formatBlockNumber(side.blockNumber)}
-              </div>
-              <div title={side.updatedAt}>
-                Observed {side.updatedAt ? relativeTime(side.updatedAt) : "Unavailable"}
-              </div>
-              {side.synthetic && <p>Synthetic destination observation</p>}
-            </div>
-          ))}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+          <LatestEvent label={`Latest source request · ${srcLabel}`} side={status.source} />
+          <LatestEvent
+            label={`Latest destination relay · ${dstLabel}`}
+            side={status.destination}
+            alignRight
+          />
         </div>
 
         {/* Chain indexer liveness */}
@@ -314,6 +305,30 @@ function DirectionSyncCard({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** The latest indexed event on one side, as reported: block zero stays #0, absent values Unavailable. */
+function LatestEvent({
+  label,
+  side,
+  alignRight,
+}: {
+  label: string;
+  side: DirectionalBridgeStatus["source"];
+  alignRight?: boolean;
+}) {
+  return (
+    <div className={`text-muted-foreground min-w-0 space-y-0.5 ${alignRight ? "text-right" : ""}`}>
+      <h3 className="text-foreground/80 text-[11px] font-semibold">{label}</h3>
+      <div>
+        Block {side.blockNumber === undefined ? "Unavailable" : formatBlockNumber(side.blockNumber)}
+      </div>
+      <div title={side.updatedAt}>
+        Block time {side.updatedAt ? relativeTime(side.updatedAt) : "Unavailable"}
+      </div>
+      {side.synthetic && <p>Synthetic destination observation</p>}
+    </div>
   );
 }
 
@@ -424,10 +439,10 @@ function ChainIndexerLiveness({
   const dstLabel = getChainLabel(destinationChain);
 
   return (
-    <div className="border-t pt-3">
-      <div className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-wide uppercase">
+    <div className="bg-muted/40 border-border rounded-md border border-dashed px-3 py-2.5">
+      <h3 className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-wide uppercase">
         Indexer liveness
-      </div>
+      </h3>
       <div className="grid grid-cols-2 gap-2">
         <ChainIndexerLivenessRow state={srcState} label={srcLabel} />
         <ChainIndexerLivenessRow state={dstState} label={dstLabel} alignRight />
