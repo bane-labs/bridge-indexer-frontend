@@ -344,9 +344,9 @@ function RelayLines({ entries }: { entries: RelayEntry[] }) {
   return (
     <>
       <p className="text-muted-foreground text-xs">
-        What the relayer still owes, from arrival evidence. Operations that arrived and await a
-        claim or a message execution are not counted: that is up to the recipient and shows in
-        operation history. Store-only and result messages sent from Neo X are not tracked here.
+        What the relayer still owes, from arrival evidence. Arrived operations are excluded from
+        relay counts. Their execution or claim outcome—including expiry—is shown in operation
+        history. Store-only and result messages sent from Neo X are not tracked here.
       </p>
       {owing.length === 0 ? (
         <p className="text-muted-foreground mt-1">Nothing counted as awaiting relay.</p>
@@ -397,8 +397,8 @@ function LegacyOperationCounts({ bridges }: { bridges: BackendOperationalHealth[
           <span className="text-foreground capitalize">
             {bridge.bridgeType ?? bridge.bridge_type}
           </span>
-          : {bridge.pending ?? 0} in the legacy pending status (including any that arrived and await
-          a claim or execution), {bridge.stuck ?? 0} stuck
+          : {bridge.pending ?? 0} in the legacy pending status (including operations that already
+          arrived; their outcome is in operation history), {bridge.stuck ?? 0} stuck
           {(bridge.stuckUnverified ?? 0) > 0 &&
             `, ${bridge.stuckUnverified} past the stuck threshold with arrival unverified (destination coverage incomplete)`}
         </li>

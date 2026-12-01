@@ -162,7 +162,7 @@ const relaySnapshot = (bridges: BackendOperationalHealth["bridges"]): BackendOpe
 
 const zero = { awaiting: 0, overdue: 0, unverified: 0 };
 
-test("arrived messages awaiting execution are not reported as pending relay", () => {
+test("arrived messages, executed or not, are not reported as pending relay", () => {
   // Neo X → N3 messages that arrived on N3: the legacy status still says pending.
   render(
     <OperationalHealthSummary
@@ -185,7 +185,9 @@ test("arrived messages awaiting execution are not reported as pending relay", ()
   );
   expect(screen.getByText("Nothing counted as awaiting relay.")).toBeInTheDocument();
   expect(
-    screen.getByText(/await a claim or a message execution are not counted/)
+    screen.getByText(
+      /Arrived operations are excluded from relay counts\. Their execution or claim outcome—including expiry—is shown in operation history\./
+    )
   ).toBeInTheDocument();
   expect(screen.queryByText(/pending/)).not.toBeInTheDocument();
 });
@@ -333,7 +335,7 @@ test("without relay counts (older backend), legacy totals do not claim a relay p
   );
   expect(
     screen.getByText(
-      /3 in the legacy pending status \(including any that arrived and await a claim or execution\), 0 stuck/
+      /3 in the legacy pending status \(including operations that already arrived; their outcome is in operation history\), 0 stuck/
     )
   ).toBeInTheDocument();
   expect(screen.queryByText(/Nothing counted as awaiting relay/)).not.toBeInTheDocument();
