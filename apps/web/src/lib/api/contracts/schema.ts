@@ -100,6 +100,11 @@ export interface paths {
      *     A projection field is present only when verified evidence or proven coverage establishes it;
      *     absent means unknown (listed in lifecycle.unknown). executionStatus is null when execution
      *     does not apply (store and result messages).
+     *     executionAvailability says whether an unexecuted executable message can still execute:
+     *     "open" until the executionDeadline its destination contract recorded, "expired" once indexed
+     *     destination blocks after the deadline show no execution, otherwise "unknown"; "executed" when
+     *     executionStatus is executed (also after the deadline); "not_applicable" for assets, store and
+     *     result messages.
      */
     get: {
       parameters: {
@@ -291,7 +296,34 @@ export interface components {
       index_trusted?: boolean;
       proven?: boolean;
       proven_through?: number;
+      /**
+       * Format: date-time
+       * @description Block time of proven_through, when its checkpoint recorded one. Absent
+       *     destination evidence is proven up to this time.
+       */
+      proven_through_time?: string;
       reason?: string;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_datastore.ExecutionDeadline": {
+      /** @description destination chain: neo_n3 or neo_x */
+      chain?: string;
+      contract?: string;
+      /** Format: date-time */
+      deadline?: string;
+      /**
+       * @description The contract's executed flag at the read; diagnostic only, execution
+       *     itself is established by indexed evidence.
+       */
+      executed_at_read?: boolean;
+      method?: string;
+      /** Format: date-time */
+      read_at?: string;
+      /** @description The destination transaction that stored the message and the deadline. */
+      settlement_tx_hash?: string;
+      /** @description ms (N3) or s (Neo X) */
+      unit?: string;
+      /** @description raw contract value, decimal */
+      value?: string;
     };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.AmountFormat": {
       /**
@@ -478,6 +510,26 @@ export interface components {
       | "unhealthy"
       | "paused"
       | "unknown";
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts": {
+      /**
+       * @description Requested on the source chain, not arrived yet, within the relay
+       *     threshold (STUCK_THRESHOLD_*): in flight, no action.
+       */
+      awaiting?: number;
+      /**
+       * @description Not arrived past the relay threshold, and the destination chain's
+       *     evidence is complete (history verified, indexed to its tip): the
+       *     relayer has not delivered them; investigate the relayer.
+       */
+      overdue?: number;
+      /**
+       * @description Past the relay threshold without arrival evidence, but the destination
+       *     evidence is incomplete (unverified history, indexing behind, or an
+       *     operation without a lifecycle identity): whether they arrived is
+       *     unknown. Not an alert.
+       */
+      unverified?: number;
+    };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncCounts": {
       root_mismatch?: number;
       source_ahead?: number;
@@ -544,6 +596,10 @@ export interface components {
       distribution?: components["schemas"]["internal_api.Evidence"] | null;
       /** @description Committed message execution with its result, or null. */
       execution?: components["schemas"]["internal_api.Evidence"] | null;
+      /** @description Where executionDeadline was read, or null. */
+      execution_deadline?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_datastore.ExecutionDeadline"]
+        | null;
       /** @description Destination arrival (relay) observation, or null. */
       settlement?: components["schemas"]["internal_api.Evidence"] | null;
       /** @description Projection fields that are absent because they are unknown. */
@@ -614,6 +670,28 @@ export interface components {
       destination_chain?: string;
       direction?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"];
       /**
+       * @description Whether the operation can still execute; always present. "executed"
+       *     (executionStatus executed, also after the deadline); "open" (not
+       *     executed and the request time is at or before executionDeadline);
+       *     "expired" (not executed, and indexed destination coverage reaches a
+       *     block after executionDeadline, so it can no longer execute); "unknown"
+       *     (execution, the deadline or expiry not established: coverage not
+       *     proven, not arrived, deadline not read yet, or the deadline passed but
+       *     coverage does not reach it yet); "not_applicable" (assets, store and
+       *     result messages). Never derived from the clock alone.
+       * @enum {string}
+       */
+      executionAvailability?: "executed" | "open" | "expired" | "unknown" | "not_applicable";
+      /**
+       * Format: date-time
+       * @description The execution deadline the destination contract recorded for this
+       *     message when it arrived (its ExecutableState; N3 keeps milliseconds).
+       *     Execution is accepted in a block whose time is at or before it. Null
+       *     when execution does not apply; absent when unknown. Provenance:
+       *     lifecycle.execution_deadline.
+       */
+      executionDeadline?: string | null;
+      /**
        * @description "executed", "not_executed", or null for store/result messages. Absent: unknown.
        * @enum {string|null}
        */
@@ -654,26 +732,6 @@ export interface components {
     "internal_api.OperationsResponse": {
       operations?: components["schemas"]["internal_api.Operation"][];
       total?: number;
-    };
-    "github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts": {
-      /**
-       * @description Requested on the source chain, not arrived yet, within the relay
-       *     threshold (STUCK_THRESHOLD_*): in flight, no action.
-       */
-      awaiting?: number;
-      /**
-       * @description Not arrived past the relay threshold, and the destination chain's
-       *     evidence is complete (history verified, indexed to its tip): the
-       *     relayer has not delivered them; investigate the relayer.
-       */
-      overdue?: number;
-      /**
-       * @description Past the relay threshold without arrival evidence, but the destination
-       *     evidence is incomplete (unverified history, indexing behind, or an
-       *     operation without a lifecycle identity): whether they arrived is
-       *     unknown. Not an alert.
-       */
-      unverified?: number;
     };
   };
   responses: {
