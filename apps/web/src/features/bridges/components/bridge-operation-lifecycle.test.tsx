@@ -18,6 +18,7 @@ import {
   syntheticUnknownRawMessage,
 } from "@/test/fixtures/operation-lifecycle";
 
+import { formatSettledParts } from "../lib/bridge-history-formatters";
 import { buildRows } from "../lib/bridge-history-rows";
 import { formatTimestamp } from "../lib/formatters";
 
@@ -81,10 +82,10 @@ test("a claimed token keeps the relay and claim transactions separate", async ()
     "href",
     `https://xexplorer.neo.org/tx/${recordedTokenClaim.execution_tx_hash}`
   );
-  expect(within(table).getByText(formatTimestamp(recordedTokenClaim.settledAt!))).toHaveAttribute(
-    "title",
-    "2026-06-08T11:27:20.000Z"
-  );
+  const settled = formatSettledParts(recordedTokenClaim.settledAt!)!;
+  const time = within(table).getByText(settled.date).closest("time")!;
+  expect(time).toHaveTextContent(`${settled.date} ${settled.time}`);
+  expect(time).toHaveAttribute("title", "2026-06-08T11:27:20.000Z");
 
   await user.click(screen.getByRole("button", { name: "View operation 108 details" }));
   const dialog = await screen.findByRole("dialog");

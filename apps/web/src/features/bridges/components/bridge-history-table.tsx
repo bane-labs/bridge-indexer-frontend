@@ -4,7 +4,11 @@ import { useRef, useState } from "react";
 
 import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@atlas/ui";
 
-import { formatSettledTime, formatSettledTooltip } from "../lib/bridge-history-formatters";
+import {
+  formatSettledParts,
+  formatSettledTime,
+  formatSettledTooltip,
+} from "../lib/bridge-history-formatters";
 import { formatNonce } from "../lib/formatters";
 import {
   describeMessageType,
@@ -51,14 +55,26 @@ function ClaimCell({
 
 const UNKNOWN = <span className="text-muted-foreground text-sm italic">Unknown</span>;
 
+/** Date over time with its zone; the tooltip and dateTime keep the exact UTC instant. */
+function TableTime({ iso }: { iso: string }) {
+  const parts = formatSettledParts(iso);
+  return (
+    <time dateTime={iso} title={formatSettledTooltip(iso)} className="text-sm">
+      {parts ? (
+        <>
+          <span className="block">{parts.date}</span> <span className="block">{parts.time}</span>
+        </>
+      ) : (
+        formatSettledTime(iso)
+      )}
+    </time>
+  );
+}
+
 function SettledCell({ op }: { op: BridgeOperationHistoryRow["operation"] }) {
   if (op.settlementStatus === undefined) return UNKNOWN;
   if (!op.settledAt) return <span className="text-muted-foreground select-none">—</span>;
-  return (
-    <time dateTime={op.settledAt} title={formatSettledTooltip(op.settledAt)} className="text-sm">
-      {formatSettledTime(op.settledAt)}
-    </time>
-  );
+  return <TableTime iso={op.settledAt} />;
 }
 
 /**
@@ -227,13 +243,7 @@ export function BridgeHistoryTable({
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         {row.completionTimestamp ? (
-                          <time
-                            dateTime={row.completionTimestamp}
-                            title={formatSettledTooltip(row.completionTimestamp)}
-                            className="text-sm"
-                          >
-                            {formatSettledTime(row.completionTimestamp)}
-                          </time>
+                          <TableTime iso={row.completionTimestamp} />
                         ) : (
                           <span className="text-muted-foreground text-sm italic">Unavailable</span>
                         )}
