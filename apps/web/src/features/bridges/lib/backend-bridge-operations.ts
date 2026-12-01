@@ -1,3 +1,5 @@
+import { ApiError } from "@/lib/api/errors";
+
 import type {
   BackendBridgeOperation,
   BackendBridgeType,
@@ -86,4 +88,35 @@ export async function fetchIndexerStateViaClient(
   api: BridgeOperationsApiClient
 ): Promise<BackendIndexerStateResponse> {
   return api.get<BackendIndexerStateResponse>("/indexer/state", { skipAuth: true });
+}
+
+/** One message operation's identity: the backend's exact key, never a nonce alone. */
+export interface MessageIdentity {
+  direction: "deposit" | "withdrawal";
+  nonce: number;
+}
+
+/**
+ * Exact message operation lookup (backend PR #58): reads that identity by key, without scanning
+ * history. Null when no record is stored; an answer for another identity is not used.
+ */
+export async function fetchMessageOperationViaClient(
+  api: BridgeOperationsApiClient,
+  { direction, nonce }: MessageIdentity
+): Promise<BackendBridgeOperation | null> {
+  const params = new URLSearchParams({ bridge_type: "message", direction });
+  try {
+    const operations = await api.get<BackendBridgeOperation[]>(
+      `/operations/${nonce}?${params.toString()}`,
+      { skipAuth: true }
+    );
+    return (
+      operations.find(
+        (op) => op.bridge_type === "message" && op.direction === direction && op.nonce === nonce
+      ) ?? null
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
