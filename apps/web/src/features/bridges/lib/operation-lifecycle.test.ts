@@ -115,9 +115,11 @@ test("does not label a claimable Claimable without proven non-execution", () => 
   expect(describeOutcome(noEvidence).label).toBe("Not executed");
 });
 
-test("an executable message awaiting execution needs a proven negative after arrival", () => {
+test("a relayed message without execution is neutral, never awaiting execution", () => {
+  // Older responses carry no expiry evidence: the window may already have closed.
   const proven = { ...recordedExecutableMessage, executionStatus: "not_executed" as const };
-  expect(describeOutcome(proven).label).toBe("Awaiting execution");
+  expect(proven.settlementStatus).toBe("settled");
+  expect(describeOutcome(proven)).toEqual({ label: "Not executed", tone: "secondary" });
 });
 
 test("a successful or unreported target result keeps the execution recorded", () => {

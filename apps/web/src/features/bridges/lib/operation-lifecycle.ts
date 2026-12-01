@@ -64,11 +64,8 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
         note: success === undefined ? undefined : TARGET_RESULT[`${success}`],
       };
     }
-    if (status === "not_executed") {
-      return settled
-        ? { label: "Awaiting execution", tone: "info" }
-        : { label: "Not executed", tone: "secondary" };
-    }
+    // Without expiry evidence a missing execution may be past its window: never "awaiting".
+    if (status === "not_executed") return { label: "Not executed", tone: "secondary" };
     return { label: "Unknown", tone: "unknown" };
   }
 
