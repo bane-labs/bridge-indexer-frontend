@@ -85,7 +85,7 @@ test("an N3 sender links to its Base58 account on Dora", async () => {
     await source(user),
     user,
     "d237b0efebfde59633394c6ef04485c241ab2e62",
-    "https://dora.coz.io/address/neo3/mainnet/Nf5VoXhHy9Ce6SeTovaVUZBUrnL3HNGtSK"
+    "https://dora.coz.io/address/neo3/mainnet/NUs7KAx61ugfv9ZxsuQLEEJ9CZSc5tdsoU"
   );
 });
 
@@ -149,6 +149,6 @@ test("asset senders keep the reported from_address, label and route", async () =
     await within(value).findByRole("link", { name: "View sender address on Neo N3 explorer" })
   ).toHaveAttribute(
     "href",
-    "https://dora.coz.io/address/neo3/mainnet/Nf5VoXhHy9Ce6SeTovaVUZBUrnL3HNGtSK"
+    "https://dora.coz.io/address/neo3/mainnet/NUs7KAx61ugfv9ZxsuQLEEJ9CZSc5tdsoU"
   );
 });

@@ -106,7 +106,7 @@ test("opens from the row, preserves links, closes with Escape, and restores focu
     await within(dialog).findByRole("link", { name: "View sender address on Neo N3 explorer" })
   ).toHaveAttribute(
     "href",
-    "https://dora.coz.io/address/neo3/mainnet/Nf5VoXhHy9Ce6SeTovaVUZBUrnL3HNGtSK"
+    "https://dora.coz.io/address/neo3/mainnet/NUs7KAx61ugfv9ZxsuQLEEJ9CZSc5tdsoU"
   );
   expect(
     await within(dialog).findByRole("link", { name: "View recipient address on Neo X explorer" })
