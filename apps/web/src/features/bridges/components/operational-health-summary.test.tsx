@@ -151,3 +151,126 @@ test("issue scope names known directions and shows anything else as reported", (
   ).toBe("Native · sideways");
   expect(issueScope({})).toBeUndefined();
 });
+
+const relaySnapshot = (bridges: BackendOperationalHealth["bridges"]): BackendOperationalHealth => ({
+  ...snapshot,
+  overallStatus: "healthy",
+  issueCount: 0,
+  issues: [],
+  bridges,
+});
+
+const zero = { awaiting: 0, overdue: 0, unverified: 0 };
+
+test("arrived messages awaiting execution are not reported as pending relay", () => {
+  // Neo X → N3 messages that arrived on N3: the legacy status still says pending.
+  render(
+    <OperationalHealthSummary
+      health={getOperationalHealth(
+        relaySnapshot([
+          {
+            bridgeType: "message",
+            directions: [
+              { srcChain: "neo_n3", dstChain: "neo_x", paused: false, relay: { ...zero } },
+              { srcChain: "neo_x", dstChain: "neo_n3", paused: false, relay: { ...zero } },
+            ],
+            pending: 3,
+            stuck: 0,
+            stuckUnverified: 0,
+          },
+        ])
+      )}
+      now={now}
+    />
+  );
+  expect(screen.getByText("Nothing awaiting relay in any direction.")).toBeInTheDocument();
+  expect(
+    screen.getByText(/await a claim or a message execution are not counted/)
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/pending/)).not.toBeInTheDocument();
+});
+
+test("in-flight, overdue and unverified relays are distinct, and only overdue asks for action", () => {
+  render(
+    <OperationalHealthSummary
+      health={getOperationalHealth(
+        relaySnapshot([
+          {
+            bridgeType: "native",
+            directions: [
+              {
+                srcChain: "neo_n3",
+                dstChain: "neo_x",
+                paused: false,
+                relay: { ...zero, overdue: 1 },
+              },
+              { srcChain: "neo_x", dstChain: "neo_n3", paused: false, relay: { ...zero } },
+            ],
+            pending: 0,
+            stuck: 1,
+            stuckUnverified: 0,
+          },
+          {
+            bridgeType: "message",
+            directions: [
+              {
+                srcChain: "neo_n3",
+                dstChain: "neo_x",
+                paused: false,
+                relay: { ...zero, awaiting: 2 },
+              },
+              {
+                srcChain: "neo_x",
+                dstChain: "neo_n3",
+                paused: false,
+                relay: { ...zero, unverified: 1 },
+              },
+            ],
+            pending: 2,
+            stuck: 0,
+            stuckUnverified: 1,
+          },
+        ])
+      )}
+      now={now}
+    />
+  );
+  expect(screen.getByText("Native · Neo N3 → Neo X").closest("li")).toHaveTextContent(
+    "1 overdue: not arrived past the relay threshold, with complete destination evidence. Investigate the relayer."
+  );
+  expect(screen.getByText("Message · Neo N3 → Neo X").closest("li")).toHaveTextContent(
+    "2 in flight: requested and not yet arrived. No action."
+  );
+  expect(screen.getByText("Message · Neo X → Neo N3").closest("li")).toHaveTextContent(
+    "1 arrival unverified"
+  );
+  expect(screen.queryByText("Native · Neo X → Neo N3")).not.toBeInTheDocument();
+  expect(screen.getAllByText(/Investigate the relayer/)).toHaveLength(1);
+});
+
+test("without relay counts (older backend), legacy totals do not claim a relay problem", () => {
+  render(
+    <OperationalHealthSummary
+      health={getOperationalHealth(
+        relaySnapshot([
+          {
+            bridgeType: "message",
+            directions: [
+              { srcChain: "neo_n3", dstChain: "neo_x", paused: false },
+              { srcChain: "neo_x", dstChain: "neo_n3", paused: false },
+            ],
+            pending: 3,
+            stuck: 0,
+          },
+        ])
+      )}
+      now={now}
+    />
+  );
+  expect(
+    screen.getByText(
+      /3 in the legacy pending status \(including any that arrived and await a claim or execution\), 0 stuck/
+    )
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Nothing awaiting relay/)).not.toBeInTheDocument();
+});

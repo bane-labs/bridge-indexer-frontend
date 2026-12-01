@@ -145,3 +145,39 @@ export function describePauses(health: BackendOperationalHealth) {
   }
   return { paused, pairs, unreadable, directions };
 }
+
+export interface RelayEntry {
+  key: string;
+  label: string;
+  /** Requested, not arrived, within the relay threshold: in flight. */
+  awaiting: number;
+  /** Not arrived past the threshold on complete destination evidence: investigate the relayer. */
+  overdue: number;
+  /** Past the threshold without arrival evidence, but destination evidence is incomplete. */
+  unverified: number;
+}
+
+/**
+ * What the relayer still owes, per direction, from the backend's arrival evidence. Operations that
+ * arrived are never counted, whatever their claim or execution. `reported` is false when the
+ * backend predates relay counts.
+ */
+export function describeRelay(health: BackendOperationalHealth) {
+  const entries: RelayEntry[] = [];
+  let reported = false;
+  for (const bridge of health.bridges) {
+    const bridgeLabel = BRIDGE_LABELS[bridge.bridgeType ?? ""] ?? bridge.bridgeType ?? "Bridge";
+    for (const direction of bridge.directions ?? []) {
+      if (!direction.relay) continue;
+      reported = true;
+      entries.push({
+        key: `${bridge.bridgeType}-${direction.srcChain}-${direction.dstChain}`,
+        label: `${bridgeLabel} · ${directionLabel(direction.srcChain, direction.dstChain)}`,
+        awaiting: direction.relay.awaiting ?? 0,
+        overdue: direction.relay.overdue ?? 0,
+        unverified: direction.relay.unverified ?? 0,
+      });
+    }
+  }
+  return { entries, reported };
+}

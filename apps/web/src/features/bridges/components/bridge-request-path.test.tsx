@@ -788,7 +788,7 @@ describe("operational GET /health through the dashboard request path", () => {
     expect(within(region).getByText("Waiting for the first health check.")).toBeInTheDocument();
     expect(within(region).queryByText(/^Checked/)).not.toBeInTheDocument();
     expect(within(region).queryByText(/Stale snapshot/)).not.toBeInTheDocument();
-    expect(within(region).queryByText("Chains, sync and operations")).not.toBeInTheDocument();
+    expect(within(region).queryByText("Chains, sync and relay")).not.toBeInTheDocument();
     expect(within(region).queryByText(/does not mean the bridges/)).not.toBeInTheDocument();
   });
 
@@ -803,7 +803,7 @@ describe("operational GET /health through the dashboard request path", () => {
     expect(within(region).queryByText(/Neo N3 → Neo X|Neo X → Neo N3/)).not.toBeInTheDocument();
     expect(within(region).queryByRole("heading", { name: /Paused|unreadable/ })).toBeNull();
     // Supporting details are disclosed on demand.
-    await user.click(within(region).getByText("Chains, sync and operations"));
+    await user.click(within(region).getByText("Chains, sync and relay"));
     expect(within(region).getByText("Neo N3")).toBeInTheDocument();
     expect(
       within(region).getByText(/Indexing current · Indexed #8,123,456 of tip #8,123,457 \(gap 1\)/)
@@ -916,7 +916,7 @@ describe("operational GET /health through the dashboard request path", () => {
   test("incomplete coverage and unavailable observations are reported, not concluded", async () => {
     const coverage = "History coverage could not be read: store unavailable";
     const unverified =
-      "3 token withdrawal operations exceeded the stuck threshold without arrival evidence; destination evidence is not complete, so missing arrival is not established.";
+      "3 token withdrawal operations from Neo X have no arrival evidence past the relay threshold, but Neo N3 evidence is incomplete, so whether they arrived is unknown. No action unless verification shows them missing.";
     const { region, user } = await renderHealth(
       fresh({
         ...healthyOperationalHealth,
@@ -946,7 +946,17 @@ describe("operational GET /health through the dashboard request path", () => {
           },
         },
         bridges: healthyOperationalHealth.bridges!.map((bridge) =>
-          bridge.bridgeType === "token" ? { ...bridge, stuckUnverified: 3 } : bridge
+          bridge.bridgeType === "token"
+            ? {
+                ...bridge,
+                stuckUnverified: 3,
+                directions: bridge.directions!.map((d) =>
+                  d.srcChain === "neo_x"
+                    ? { ...d, relay: { awaiting: 0, overdue: 0, unverified: 3 } }
+                    : d
+                ),
+              }
+            : bridge
         ),
       })
     );
@@ -957,17 +967,16 @@ describe("operational GET /health through the dashboard request path", () => {
     expect(within(region).getByText(new RegExp(unverified.slice(0, 40)))).toBeInTheDocument();
     // Unknown evidence is never escalated to a critical or warning conclusion.
     expect(within(region).queryByText(/^(Critical|Warning):$/)).not.toBeInTheDocument();
-    await user.click(within(region).getByText("Chains, sync and operations"));
+    await user.click(within(region).getByText("Chains, sync and relay"));
     expect(
       within(region).getByText(
         /RPC unreachable · Indexing unavailable · Indexed #8,123,456 of tip unavailable · Indexer last advanced unavailable/
       )
     ).toBeInTheDocument();
-    expect(
-      within(region).getByText(
-        /0 stuck, 3 past the stuck threshold with arrival unverified \(destination coverage incomplete\)/
-      )
-    ).toBeInTheDocument();
+    expect(within(region).getByText("Token · Neo X → Neo N3").closest("li")).toHaveTextContent(
+      "3 arrival unverified: no arrival evidence past the threshold, but destination evidence is incomplete. No action unless verification shows them missing."
+    );
+    expect(within(region).queryByText(/overdue/)).not.toBeInTheDocument();
   });
 
   test("more issues than fit are disclosed, and uncapped counts are stated", async () => {
@@ -1014,7 +1023,7 @@ describe("operational GET /health through the dashboard request path", () => {
     expect(within(region).getAllByText(failure)).toHaveLength(1);
     expect(within(region).getByText(/does not mean the bridges\s+are failing/)).toBeInTheDocument();
     expect(within(region).queryByText(/Could not load/)).not.toBeInTheDocument();
-    await user.click(within(region).getByText("Chains, sync and operations"));
+    await user.click(within(region).getByText("Chains, sync and relay"));
     expect(within(region).getByText("No chain state in this snapshot.")).toBeInTheDocument();
     expect(within(region).getByText("No bridge state in this snapshot.")).toBeInTheDocument();
     expect(within(region).queryByText(/\d+ pending/)).not.toBeInTheDocument();

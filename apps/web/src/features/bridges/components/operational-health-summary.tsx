@@ -8,10 +8,12 @@ import {
 } from "../lib/formatters";
 import {
   describePauses,
+  describeRelay,
   healthChainLabel,
   isStaleSnapshot,
   issueScope,
   type PauseEntry,
+  type RelayEntry,
 } from "../lib/operational-health";
 
 import type {
@@ -287,10 +289,11 @@ function SnapshotDetails({
   const counts = health.sync?.counts;
   // Entries without directions are placeholders around the legacy fields, not evaluated counts.
   const measured = health.bridges.filter((bridge) => (bridge.directions ?? []).length > 0);
+  const relay = describeRelay(health);
   const nonePaused = pauses.directions > 0 && pauses.paused.length + pauses.pairs.length === 0;
   return (
     <details className="border-t pt-2">
-      <summary className="text-primary cursor-pointer text-xs">Chains, sync and operations</summary>
+      <summary className="text-primary cursor-pointer text-xs">Chains, sync and relay</summary>
       <div className="mt-2 space-y-3">
         <div>
           <h3 className="font-medium">Chain indexing</h3>
@@ -317,29 +320,83 @@ function SnapshotDetails({
           </p>
         </div>
         <div>
-          <h3 className="font-medium">Operations</h3>
-          {measured.length === 0 ? (
+          <h3 className="font-medium">Relay</h3>
+          {measured.length === 0 && (
             <p className="text-muted-foreground">No bridge state in this snapshot.</p>
-          ) : (
-            <ul className="text-muted-foreground">
-              {measured.map((bridge) => (
-                <li key={bridge.bridgeType ?? bridge.bridge_type}>
-                  <span className="text-foreground capitalize">
-                    {bridge.bridgeType ?? bridge.bridge_type}
-                  </span>
-                  : {bridge.pending ?? 0} pending, {bridge.stuck ?? 0} stuck
-                  {(bridge.stuckUnverified ?? 0) > 0 &&
-                    `, ${bridge.stuckUnverified} past the stuck threshold with arrival unverified (destination coverage incomplete)`}
-                </li>
-              ))}
-            </ul>
           )}
+          {measured.length > 0 && relay.reported && <RelayLines entries={relay.entries} />}
+          {measured.length > 0 && !relay.reported && <LegacyOperationCounts bridges={measured} />}
         </div>
         {nonePaused && (
           <p className="text-muted-foreground">No direction or token pair is reported paused.</p>
         )}
       </div>
     </details>
+  );
+}
+
+/**
+ * What the relayer still owes each direction. Only overdue relays call for operator action; an
+ * operation that arrived is never listed, whatever its claim or execution.
+ */
+function RelayLines({ entries }: { entries: RelayEntry[] }) {
+  const owing = entries.filter((e) => e.awaiting + e.overdue + e.unverified > 0);
+  return (
+    <>
+      <p className="text-muted-foreground text-xs">
+        What the relayer still owes, from arrival evidence. Operations that arrived and await a
+        claim or a message execution are not counted: that is up to the recipient and shows in
+        operation history.
+      </p>
+      {owing.length === 0 ? (
+        <p className="text-muted-foreground mt-1">Nothing awaiting relay in any direction.</p>
+      ) : (
+        <ul className="mt-1 space-y-1">
+          {owing.map((entry) => (
+            <li key={entry.key}>
+              <span className="font-medium">{entry.label}</span>
+              <ul className="text-muted-foreground ml-4 list-disc">
+                {entry.awaiting > 0 && (
+                  <li>{entry.awaiting} in flight: requested and not yet arrived. No action.</li>
+                )}
+                {entry.overdue > 0 && (
+                  <li className="text-warning-text">
+                    {entry.overdue} overdue: not arrived past the relay threshold, with complete
+                    destination evidence. Investigate the relayer.
+                  </li>
+                )}
+                {entry.unverified > 0 && (
+                  <li>
+                    {entry.unverified} arrival unverified: no arrival evidence past the threshold,
+                    but destination evidence is incomplete. No action unless verification shows them
+                    missing.
+                  </li>
+                )}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** Before relay counts: the deprecated totals, worded without implying a relay problem. */
+function LegacyOperationCounts({ bridges }: { bridges: BackendOperationalHealth["bridges"] }) {
+  return (
+    <ul className="text-muted-foreground">
+      {bridges.map((bridge) => (
+        <li key={bridge.bridgeType ?? bridge.bridge_type}>
+          <span className="text-foreground capitalize">
+            {bridge.bridgeType ?? bridge.bridge_type}
+          </span>
+          : {bridge.pending ?? 0} in the legacy pending status (including any that arrived and await
+          a claim or execution), {bridge.stuck ?? 0} stuck
+          {(bridge.stuckUnverified ?? 0) > 0 &&
+            `, ${bridge.stuckUnverified} past the stuck threshold with arrival unverified (destination coverage incomplete)`}
+        </li>
+      ))}
+    </ul>
   );
 }
 
