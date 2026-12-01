@@ -6,9 +6,9 @@
 
 import { formatTimestamp, shortenHash } from "./formatters";
 
-/** Shorten a tx hash for table display (longer prefix for readability). */
+/** Shorten a tx hash for table display: `0x1234…abcd`, 4 hex characters after the prefix and 4 at the end. */
 export function shortenTxHash(hash: string): string {
-  return shortenHash(hash, 8, 6);
+  return shortenHash(hash, 6, 4);
 }
 
 /** Shorten a root hash for table display. */

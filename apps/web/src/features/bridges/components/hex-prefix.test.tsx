@@ -61,18 +61,20 @@ test("history and drawer show both chains' hashes with one 0x prefix, copied and
     to_address: "A".repeat(40),
   });
 
-  const source = screen.getByRole("link", { name: "Transaction 0x00ababab… on N3 Explorer" });
+  const source = screen.getByRole("link", {
+    name: `0x00ab…abab, transaction 0x${n3Hash} on N3 Explorer`,
+  });
   expect(source).toHaveAttribute(
     "href",
     `https://dora.coz.io/transaction/neo3/mainnet/0x${n3Hash}`
   );
   expect(source).toHaveAttribute("title", `View on N3 Explorer: 0x${n3Hash}`);
-  expect(source).toHaveTextContent(/^0x00abab…ababab$/);
+  expect(source).toHaveTextContent(/^0x00ab…abab$/);
   const destination = screen.getByRole("link", {
-    name: "Transaction 0xCDCDCDCD… on Neo X Explorer",
+    name: `0xCDCD…CDCD, transaction 0x${xHash} on Neo X Explorer`,
   });
   expect(destination).toHaveAttribute("href", `https://xexplorer.neo.org/tx/0x${xHash}`);
-  expect(destination).toHaveTextContent(/^0xCDCDCD…CDCDCD$/);
+  expect(destination).toHaveTextContent(/^0xCDCD…CDCD$/);
 
   const dialog = await openDrawer(user);
   const copy = jest.spyOn(navigator.clipboard, "writeText");
@@ -127,7 +129,9 @@ test("lifecycle tables and drawer prefix relayed and outcome hashes on the desti
     execution_tx_hash: `0x${n3Hash}`,
     lifecycle: { coverage: { chain: "neo_n3", proven: false } },
   });
-  const relayed = screen.getAllByRole("link", { name: "Transaction 0x00ababab… on N3 Explorer" });
+  const relayed = screen.getAllByRole("link", {
+    name: `0x00ab…abab, transaction 0x${n3Hash} on N3 Explorer`,
+  });
   expect(relayed).toHaveLength(2);
   for (const link of relayed) {
     expect(link).toHaveAttribute(

@@ -23,7 +23,8 @@ interface TxLinkCellProps {
 
 /**
  * Table cell content for a transaction link.
- * Shows a chain badge + shortened hash linking to the block explorer.
+ * Shows a chain badge + shortened hash linking to the block explorer; the title, accessible
+ * name and link always carry the full hash.
  * Renders a dash placeholder when no tx hash is available, and no link for malformed text.
  */
 export function TxLinkCell({ txHash: value, chainId }: TxLinkCellProps) {
@@ -37,7 +38,7 @@ export function TxLinkCell({ txHash: value, chainId }: TxLinkCellProps) {
   const explorerLabel = getExplorerLabel(chainId);
 
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex items-center gap-1">
       <span
         className={`inline-flex items-center rounded px-1 py-0.5 text-[10px] leading-none font-semibold ${CHAIN_BADGE_STYLES[chainId]}`}
         aria-hidden="true"
@@ -51,13 +52,15 @@ export function TxLinkCell({ txHash: value, chainId }: TxLinkCellProps) {
           rel="noopener noreferrer"
           className="text-muted-foreground hover:text-foreground font-mono text-sm underline-offset-4 transition-colors hover:underline"
           title={`View on ${explorerLabel}: ${txHash}`}
-          aria-label={`Transaction ${txHash.slice(0, 10)}… on ${explorerLabel}`}
+          // Visible text first (label in name), then the full hash.
+          aria-label={`${shortenTxHash(txHash)}, transaction ${txHash} on ${explorerLabel}`}
         >
           {shortenTxHash(txHash)}
         </a>
       ) : (
         <code className="text-muted-foreground font-mono text-sm" title={txHash}>
-          {shortenTxHash(txHash)}
+          <span aria-hidden="true">{shortenTxHash(txHash)}</span>
+          <span className="sr-only">{txHash}</span>
         </code>
       )}
     </span>

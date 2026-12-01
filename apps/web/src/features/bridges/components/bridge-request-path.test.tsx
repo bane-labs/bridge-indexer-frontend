@@ -409,7 +409,7 @@ test("a reported stuck operation retains its claim link without asserting settle
   renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
   const table = await screen.findByRole("table");
   expect(within(table).getByText("Stuck (reported)")).toBeInTheDocument();
-  const claim = within(table).getByRole("link", { name: /Transaction 0x11111111/ });
+  const claim = within(table).getByRole("link", { name: /transaction 0x11111111/ });
   expect(claim.getAttribute("href")).toContain(claimedDetailOperation.claim_tx_hash);
 });
 
