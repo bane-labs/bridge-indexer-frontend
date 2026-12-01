@@ -23,7 +23,7 @@ import {
   otherStateRoot,
   mismatchedStateRoot,
 } from "@/test/fixtures/bridge-health";
-import { healthyOperationalHealth } from "@/test/fixtures/operational-health";
+import { healthyOperationalHealth, withDirections } from "@/test/fixtures/operational-health";
 import {
   legacyCompletedWithoutEvidence,
   recordedRawMessageNeoX,
@@ -31,7 +31,11 @@ import {
 } from "@/test/fixtures/operation-lifecycle";
 
 import type { BridgeDirectionSlug } from "../lib/bridge-slugs";
-import type { BackendBridgeOperation, BackendOperationLifecycle } from "../types/backend-api";
+import type {
+  BackendBridgeOperation,
+  BackendHealthResponse,
+  BackendOperationLifecycle,
+} from "../types/backend-api";
 
 import { useBridgeHistory } from "../hooks/use-bridge-history";
 import { BridgeDashboardClient } from "./bridge-dashboard-client";
@@ -759,4 +763,280 @@ test("block zero and a synthetic destination are shown as reported, not replaced
   expect(within(relay).getByText("Block Unavailable")).toBeInTheDocument();
   expect(within(relay).getByText("Block time Unavailable")).toBeInTheDocument();
   expect(within(relay).getByText("Synthetic destination observation")).toBeInTheDocument();
+});
+
+describe("operational GET /health through the dashboard request path", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const fresh = (health: typeof healthyOperationalHealth) => ({
+    ...health,
+    checkedAt: ago(30_000),
+  });
+
+  async function renderHealth(body: BackendHealthResponse) {
+    server.use(rest.get("*/health", (_req, res, ctx) => res(ctx.json(body))));
+    const view = renderWithProviders(<BridgeDashboardClient />);
+    const region = await screen.findByRole("region", { name: "Bridge health" });
+    await within(region).findByText(
+      /^(Healthy|Degraded|Unhealthy|All directions paused|Health unknown)$/
+    );
+    return { ...view, region };
+  }
+
+  test("startup shows unknown, waiting for the first check, without a check time or details", async () => {
+    const { region } = await renderHealth(startupHealth);
+    expect(within(region).getByText("Health unknown")).toBeInTheDocument();
+    expect(within(region).getByText("Waiting for the first health check.")).toBeInTheDocument();
+    expect(within(region).queryByText(/^Checked/)).not.toBeInTheDocument();
+    expect(within(region).queryByText(/Stale snapshot/)).not.toBeInTheDocument();
+    expect(within(region).queryByText("Chains, sync and operations")).not.toBeInTheDocument();
+    expect(within(region).queryByText(/does not mean the bridges/)).not.toBeInTheDocument();
+  });
+
+  test("a healthy snapshot stays concise and does not list every open direction", async () => {
+    const { region, user } = await renderHealth(fresh(healthyOperationalHealth));
+    expect(within(region).getByText("Healthy")).toBeInTheDocument();
+    expect(
+      within(region).getByText("All open bridge directions are operating normally.")
+    ).toBeInTheDocument();
+    expect(within(region).getByText(/^Checked/)).toBeInTheDocument();
+    expect(within(region).queryByText(/Stale snapshot/)).not.toBeInTheDocument();
+    expect(within(region).queryByText(/Neo N3 → Neo X|Neo X → Neo N3/)).not.toBeInTheDocument();
+    expect(within(region).queryByRole("heading", { name: /Paused|unreadable/ })).toBeNull();
+    // Supporting details are disclosed on demand.
+    await user.click(within(region).getByText("Chains, sync and operations"));
+    expect(within(region).getByText("Neo N3")).toBeInTheDocument();
+    expect(
+      within(region).getByText(/Indexing current · Indexed #8,123,456 of tip #8,123,457 \(gap 1\)/)
+    ).toBeInTheDocument();
+    expect(within(region).getByText(/7 instances: 7 synced/)).toBeInTheDocument();
+    expect(
+      within(region).getByText("No direction or token pair is reported paused.")
+    ).toBeInTheDocument();
+  });
+
+  test("a partial pause names only the paused direction and keeps the backend verdict", async () => {
+    const { region } = await renderHealth(
+      fresh(
+        withDirections(healthyOperationalHealth, "native", [
+          { srcChain: "neo_n3", dstChain: "neo_x", paused: false },
+          { srcChain: "neo_x", dstChain: "neo_n3", paused: true, pausedBy: ["neo_x:withdrawals"] },
+        ])
+      )
+    );
+    expect(within(region).getByText("Healthy")).toBeInTheDocument();
+    const paused = within(region).getByRole("heading", { name: "Paused" }).parentElement!;
+    expect(within(paused).getAllByRole("listitem")).toHaveLength(1);
+    expect(paused).toHaveTextContent("Native · Neo X → Neo N3 (neo_x:withdrawals)");
+    expect(within(region).queryByText("All directions paused")).not.toBeInTheDocument();
+  });
+
+  test("a fully paused bridge shows the paused verdict", async () => {
+    const { region } = await renderHealth(
+      fresh({
+        ...healthyOperationalHealth,
+        overallStatus: "paused",
+        summary: "All bridge directions are paused.",
+      })
+    );
+    expect(within(region).getByText("All directions paused")).toBeInTheDocument();
+    expect(within(region).getByText("All bridge directions are paused.")).toBeInTheDocument();
+  });
+
+  test("a token-pair pause lists that pair without pausing the direction or other pairs", async () => {
+    const instance = "token:neo_n3:aaa:bbb";
+    const { region } = await renderHealth(
+      fresh(
+        withDirections(healthyOperationalHealth, "token", [
+          { srcChain: "neo_n3", dstChain: "neo_x", paused: false, pausedInstances: [instance] },
+          { srcChain: "neo_x", dstChain: "neo_n3", paused: false },
+        ])
+      )
+    );
+    const pairs = within(region).getByRole("heading", {
+      name: "Token pairs paused",
+    }).parentElement!;
+    expect(pairs).toHaveTextContent(`Token · Neo N3 → Neo X (${instance})`);
+    expect(pairs).toHaveTextContent("Other token pairs in these directions stay open.");
+    expect(within(region).queryByRole("heading", { name: "Paused" })).toBeNull();
+    expect(within(region).queryByText("All directions paused")).not.toBeInTheDocument();
+  });
+
+  test("unreadable pause flags are shown as unknown, not as a failure or a pause", async () => {
+    const message = "The message deposit pause state could not be read (neo_x:pauseExecuting).";
+    const { region } = await renderHealth(
+      fresh({
+        ...withDirections(healthyOperationalHealth, "message", [
+          {
+            srcChain: "neo_n3",
+            dstChain: "neo_x",
+            paused: null,
+            pauseUnavailable: ["neo_x:pauseExecuting"],
+          },
+          { srcChain: "neo_x", dstChain: "neo_n3", paused: false },
+        ]),
+        overallStatus: "unknown",
+        summary: message,
+        issueCount: 1,
+        issues: [
+          {
+            code: "pause_unavailable",
+            severity: "unknown",
+            bridgeType: "message",
+            direction: "deposit",
+            message,
+          },
+        ],
+      })
+    );
+    expect(within(region).getByText("Health unknown")).toBeInTheDocument();
+    expect(within(region).getByText(/does not mean the bridges/)).toBeInTheDocument();
+    const issue = within(region).getByText("Unknown:").closest("li")!;
+    expect(issue).toHaveTextContent(`Unknown: ${message} (Message · Neo N3 → Neo X)`);
+    expect(within(region).getByText("Unknown:")).not.toHaveClass("text-destructive-text");
+    const unreadable = within(region).getByRole("heading", {
+      name: "Pause flags unreadable",
+    }).parentElement!;
+    expect(unreadable).toHaveTextContent("Message · Neo N3 → Neo X (neo_x:pauseExecuting)");
+    expect(unreadable).toHaveTextContent("The backend treats these directions as open.");
+    expect(within(region).queryByRole("heading", { name: "Paused" })).toBeNull();
+    expect(within(region).queryByText(/Could not load/)).not.toBeInTheDocument();
+  });
+
+  test("an old snapshot is stale even though the request just succeeded", async () => {
+    const { region } = await renderHealth({
+      ...healthyOperationalHealth,
+      checkedAt: ago(2 * 3_600_000),
+    });
+    expect(within(region).getByText("Healthy")).toBeInTheDocument();
+    expect(
+      within(region).getByText(/^Stale snapshot: the last completed health check was 2h ago/)
+    ).toBeInTheDocument();
+  });
+
+  test("incomplete coverage and unavailable observations are reported, not concluded", async () => {
+    const coverage = "History coverage could not be read: store unavailable";
+    const unverified =
+      "3 token withdrawal operations exceeded the stuck threshold without arrival evidence; destination evidence is not complete, so missing arrival is not established.";
+    const { region, user } = await renderHealth(
+      fresh({
+        ...healthyOperationalHealth,
+        overallStatus: "unknown",
+        // As the backend writes it: the top issue's message and the issue count.
+        summary: `${coverage} (2 issues)`,
+        issueCount: 2,
+        issues: [
+          { code: "coverage_unavailable", severity: "unknown", chain: "neo_n3", message: coverage },
+          {
+            code: "stuck_unverified",
+            severity: "unknown",
+            bridgeType: "token",
+            direction: "withdrawal",
+            message: unverified,
+          },
+        ],
+        chains: {
+          ...healthyOperationalHealth.chains,
+          neo_n3: {
+            rpcStatus: "unreachable",
+            indexedHeight: 8123456,
+            tipHeight: null,
+            gap: null,
+            lastProgressAt: null,
+            indexing: "unavailable",
+          },
+        },
+        bridges: healthyOperationalHealth.bridges!.map((bridge) =>
+          bridge.bridgeType === "token" ? { ...bridge, stuckUnverified: 3 } : bridge
+        ),
+      })
+    );
+    expect(within(region).getByText("Health unknown")).toBeInTheDocument();
+    // The summary repeats the top issue; it is shown once, with the issue.
+    expect(within(region).getAllByText(coverage)).toHaveLength(1);
+    expect(within(region).queryByText(`${coverage} (2 issues)`)).not.toBeInTheDocument();
+    expect(within(region).getByText(new RegExp(unverified.slice(0, 40)))).toBeInTheDocument();
+    // Unknown evidence is never escalated to a critical or warning conclusion.
+    expect(within(region).queryByText(/^(Critical|Warning):$/)).not.toBeInTheDocument();
+    await user.click(within(region).getByText("Chains, sync and operations"));
+    expect(
+      within(region).getByText(
+        /RPC unreachable · Indexing unavailable · Indexed #8,123,456 of tip unavailable · Indexer last advanced unavailable/
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(region).getByText(
+        /0 stuck, 3 past the stuck threshold with arrival unverified \(destination coverage incomplete\)/
+      )
+    ).toBeInTheDocument();
+  });
+
+  test("more issues than fit are disclosed, and uncapped counts are stated", async () => {
+    const issues = Array.from({ length: 5 }, (_, i) => ({
+      code: "relay_delayed",
+      severity: "warning" as const,
+      bridgeType: "native" as const,
+      direction: "deposit" as const,
+      message: `Relay issue ${i + 1}.`,
+    }));
+    const { region } = await renderHealth(
+      fresh({
+        ...healthyOperationalHealth,
+        overallStatus: "degraded",
+        summary: "Relay issue 1. (25 issues)",
+        issueCount: 25,
+        issues,
+      })
+    );
+    expect(within(region).getByText("Degraded")).toBeInTheDocument();
+    expect(within(region).getByText("Show 2 more issues")).toBeInTheDocument();
+    expect(
+      within(region).getByText("20 more issues are counted but not listed by the backend.")
+    ).toBeInTheDocument();
+  });
+
+  test("a failed backend evaluation is reported as unknown without claiming bridges fail", async () => {
+    const failure = "Health evaluation failed: list operations: database is locked";
+    const { region, user } = await renderHealth({
+      apiVersion: "v1",
+      overallStatus: "unknown",
+      checkedAt: ago(30_000),
+      summary: failure,
+      issueCount: 1,
+      issues: [{ code: "evaluation_failed", severity: "unknown", message: failure }],
+      chains: {},
+      // As GetHealth sends it: legacy fields merged into entries with no evaluated directions.
+      bridges: startupHealth.bridges,
+      status: "healthy",
+      updated_at: ago(30_000),
+    });
+    expect(within(region).getByText("Health unknown")).toBeInTheDocument();
+    expect(within(region).getByText("Unknown:").closest("li")).toHaveTextContent(failure);
+    expect(within(region).getAllByText(failure)).toHaveLength(1);
+    expect(within(region).getByText(/does not mean the bridges\s+are failing/)).toBeInTheDocument();
+    expect(within(region).queryByText(/Could not load/)).not.toBeInTheDocument();
+    await user.click(within(region).getByText("Chains, sync and operations"));
+    expect(within(region).getByText("No chain state in this snapshot.")).toBeInTheDocument();
+    expect(within(region).getByText("No bridge state in this snapshot.")).toBeInTheDocument();
+    expect(within(region).queryByText(/\d+ pending/)).not.toBeInTheDocument();
+    expect(within(region).queryByText(/reported paused/)).not.toBeInTheDocument();
+  });
+
+  test("a failed health request is a failure, distinct from unknown, and sync stays visible", async () => {
+    server.use(
+      rest.get("*/health", (_req, res, ctx) => res(ctx.status(500))),
+      rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync])))
+    );
+    renderWithProviders(<BridgeDashboardClient />);
+    const region = await screen.findByRole("region", { name: "Bridge health" }, { timeout: 10000 });
+    expect(within(region).getByText("Could not load bridge health.")).toBeInTheDocument();
+    expect(within(region).queryByText("Health unknown")).not.toBeInTheDocument();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  test("a legacy backend keeps the pause-only view", async () => {
+    server.use(rest.get("*/health", (_req, res, ctx) => res(ctx.json(legacyBridgeHealth))));
+    renderWithProviders(<BridgeDashboardClient />);
+    expect(await screen.findByRole("region", { name: "Bridge pauses" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Bridge health" })).not.toBeInTheDocument();
+  });
 });

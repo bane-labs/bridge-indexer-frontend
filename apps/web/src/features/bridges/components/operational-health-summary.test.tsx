@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 
 import { renderWithProviders as render } from "@/test";
 
-import { getOperationalHealth } from "../lib/operational-health";
+import { getOperationalHealth, isStaleSnapshot, issueScope } from "../lib/operational-health";
 import { OperationalHealthSummary } from "./operational-health-summary";
 
 import { legacyBridgeHealth } from "@/test/fixtures/bridge-health";
@@ -37,14 +37,40 @@ const snapshot: BackendOperationalHealth = {
   ],
 };
 
-test("shows the backend verdict, issue, check time and pause state", () => {
-  render(<OperationalHealthSummary health={getOperationalHealth(snapshot)} />);
+const now = new Date("2026-11-18T10:01:00Z");
+
+test("shows the backend verdict, issue, check time and only the paused direction", () => {
+  render(<OperationalHealthSummary health={getOperationalHealth(snapshot)} now={now} />);
 
   expect(screen.getByText("Unhealthy")).toBeInTheDocument();
-  expect(screen.getByText("Neo X indexing has stalled.")).toBeInTheDocument();
-  expect(screen.getByText(/^Checked /)).toBeInTheDocument();
-  expect(screen.getByText(/· Paused/)).toBeInTheDocument();
-  expect(screen.getByText(/· Unpaused/)).toBeInTheDocument();
+  expect(screen.getByText("Critical:").closest("li")).toHaveTextContent(
+    "Critical: Neo X indexing has stalled. (Neo X)"
+  );
+  expect(screen.getByText(/^Checked/)).toHaveTextContent("Checked 1m ago");
+  expect(screen.getByRole("heading", { name: "Paused" }).parentElement).toHaveTextContent(
+    "Native · Neo X → Neo N3"
+  );
+  expect(screen.queryByText(/Unpaused/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Neo N3 → Neo X/)).not.toBeInTheDocument();
+});
+
+test("a snapshot is stale only past five minutes, however recently it was fetched", () => {
+  const checkedAt = "2026-11-18T10:00:00Z";
+  expect(isStaleSnapshot(checkedAt, new Date("2026-11-18T10:05:00Z"))).toBe(false);
+  expect(isStaleSnapshot(checkedAt, new Date("2026-11-18T10:05:00.001Z"))).toBe(true);
+  expect(isStaleSnapshot("not a time", now)).toBe(true);
+});
+
+test("classifies operational, legacy, unrecognized and failed responses", () => {
+  const both = { ...snapshot, status: "healthy" as const, updated_at: snapshot.checkedAt! };
+  expect(getOperationalHealth(both)).toBe(both);
+  expect(getOperationalHealth(legacyBridgeHealth)).toBe(legacyBridgeHealth);
+  expect(getOperationalHealth({ ...snapshot, apiVersion: "v2" as "v1" })).toBe("unavailable");
+  expect(getOperationalHealth({ ...snapshot, overallStatus: undefined })).toBe("unavailable");
+  expect(getOperationalHealth({ ...legacyBridgeHealth, overallStatus: "healthy" })).toBe(
+    "unavailable"
+  );
+  expect(getOperationalHealth(undefined)).toBe("failed");
 });
 
 test("shows startup observations as unknown", () => {
@@ -113,4 +139,15 @@ test("legacy pause details name only the affected direction", () => {
   expect(screen.getByText("1 direction paused")).toBeInTheDocument();
   expect(screen.getByText(/Neo X → Neo N3/)).toBeInTheDocument();
   expect(screen.queryByText(/Neo N3 → Neo X/)).not.toBeInTheDocument();
+});
+
+test("issue scope names known directions and shows anything else as reported", () => {
+  expect(issueScope({ bridgeType: "token", direction: "withdrawal", instanceId: "t-1" })).toBe(
+    "Token · Neo X → Neo N3 · t-1"
+  );
+  expect(issueScope({ chain: "neo_x" })).toBe("Neo X");
+  expect(
+    issueScope({ bridgeType: "native", direction: "sideways" as "deposit", chain: "neo_x" })
+  ).toBe("Native · sideways");
+  expect(issueScope({})).toBeUndefined();
 });

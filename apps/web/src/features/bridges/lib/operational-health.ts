@@ -1,4 +1,7 @@
+import { getChainLabel } from "./formatters";
+
 import type {
+  BackendHealthIssue,
   BackendHealthResponse,
   BackendLegacyHealth,
   BackendOperationalHealth,
@@ -58,4 +61,87 @@ export function getOperationalHealth(
   if (isOperational(response)) return response;
   if (isLegacy(response)) return response;
   return "unavailable";
+}
+
+// shortcut: fixed threshold (10× the backend's default 30 s interval); use the interval once the
+// backend exposes it.
+const STALE_AFTER_MS = 5 * 60_000;
+
+/** An evaluation older than this is stale however recently it was fetched. */
+export function isStaleSnapshot(checkedAt: string, now = new Date()): boolean {
+  const time = Date.parse(checkedAt);
+  return Number.isNaN(time) || now.getTime() - time > STALE_AFTER_MS;
+}
+
+/** Chain labels for known chains; anything else is shown as reported. */
+export function healthChainLabel(chain: string | undefined): string | undefined {
+  if (chain === "neo_n3" || chain === "neo_x") return getChainLabel(chain);
+  return chain;
+}
+
+function directionLabel(srcChain: string | undefined, dstChain: string | undefined): string {
+  return `${healthChainLabel(srcChain) ?? "Unknown"} → ${healthChainLabel(dstChain) ?? "Unknown"}`;
+}
+
+const DIRECTION_CHAINS = {
+  deposit: ["neo_n3", "neo_x"],
+  withdrawal: ["neo_x", "neo_n3"],
+} as const;
+
+const BRIDGE_LABELS: Record<string, string> = {
+  native: "Native",
+  token: "Token",
+  message: "Message",
+};
+
+/** Known directions by their chains; any other value is shown as reported. */
+function issueDirectionLabel(direction: string): string {
+  const chains: readonly [string, string] | undefined =
+    DIRECTION_CHAINS[direction as keyof typeof DIRECTION_CHAINS];
+  return chains ? directionLabel(chains[0], chains[1]) : direction;
+}
+
+/** Where an issue applies, e.g. "Token · Neo N3 → Neo X · instance" or a chain name. */
+export function issueScope(issue: BackendHealthIssue): string | undefined {
+  const parts = [
+    issue.bridgeType && (BRIDGE_LABELS[issue.bridgeType] ?? issue.bridgeType),
+    issue.direction && issueDirectionLabel(issue.direction),
+    issue.instanceId,
+    !issue.bridgeType && healthChainLabel(issue.chain),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+export interface PauseEntry {
+  key: string;
+  label: string;
+  /** Flags as chain:flag, or token instance IDs for pair pauses. */
+  details: string[];
+}
+
+/**
+ * Pause state per direction as the backend reports it. A token-pair flag pauses only the listed
+ * instances; unreadable flags are listed only where no set flag already pauses the direction.
+ */
+export function describePauses(health: BackendOperationalHealth) {
+  const paused: PauseEntry[] = [];
+  const pairs: PauseEntry[] = [];
+  const unreadable: PauseEntry[] = [];
+  let directions = 0;
+  for (const bridge of health.bridges) {
+    const bridgeLabel = BRIDGE_LABELS[bridge.bridgeType ?? ""] ?? bridge.bridgeType ?? "Bridge";
+    for (const direction of bridge.directions ?? []) {
+      directions += 1;
+      const key = `${bridge.bridgeType}-${direction.srcChain}-${direction.dstChain}`;
+      const label = `${bridgeLabel} · ${directionLabel(direction.srcChain, direction.dstChain)}`;
+      if (direction.paused === true) paused.push({ key, label, details: direction.pausedBy ?? [] });
+      else if (direction.pausedInstances?.length) {
+        pairs.push({ key, label, details: direction.pausedInstances });
+      }
+      if (direction.paused !== true && direction.pauseUnavailable?.length) {
+        unreadable.push({ key, label, details: direction.pauseUnavailable });
+      }
+    }
+  }
+  return { paused, pairs, unreadable, directions };
 }
