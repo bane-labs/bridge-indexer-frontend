@@ -2,12 +2,14 @@ import { Card, CardContent } from "@atlas/ui";
 
 import { getExplorerContractUrl } from "../lib/bridge-explorer-links";
 import { getChainLabel } from "../lib/formatters";
+import { formatHex } from "../lib/hex";
 
 import { CopyButton } from "./copy-button";
 
 import type { ChainId } from "../types/bridge";
 
-function TokenContract({ chain, value }: { chain: ChainId; value: string }) {
+function TokenContract({ chain, value: reported }: { chain: ChainId; value: string }) {
+  const value = formatHex(reported) ?? reported;
   const explorer = getExplorerContractUrl(chain, value);
   return (
     <div className="min-w-0 space-y-1">

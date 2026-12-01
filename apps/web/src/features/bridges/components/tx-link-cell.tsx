@@ -4,6 +4,7 @@ import {
   getExplorerTxUrl,
 } from "../lib/bridge-explorer-links";
 import { shortenTxHash } from "../lib/bridge-history-formatters";
+import { formatHex } from "../lib/hex";
 
 import type { ChainId } from "../types/bridge";
 
@@ -23,9 +24,10 @@ interface TxLinkCellProps {
 /**
  * Table cell content for a transaction link.
  * Shows a chain badge + shortened hash linking to the block explorer.
- * Renders a dash placeholder when no tx hash is available.
+ * Renders a dash placeholder when no tx hash is available, and no link for malformed text.
  */
-export function TxLinkCell({ txHash, chainId }: TxLinkCellProps) {
+export function TxLinkCell({ txHash: value, chainId }: TxLinkCellProps) {
+  const txHash = formatHex(value);
   if (!txHash) {
     return <span className="text-muted-foreground select-none">—</span>;
   }
@@ -42,16 +44,22 @@ export function TxLinkCell({ txHash, chainId }: TxLinkCellProps) {
       >
         {badgeLabel}
       </span>
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-muted-foreground hover:text-foreground font-mono text-sm underline-offset-4 transition-colors hover:underline"
-        title={`View on ${explorerLabel}: ${txHash}`}
-        aria-label={`Transaction ${txHash.slice(0, 10)}… on ${explorerLabel}`}
-      >
-        {shortenTxHash(txHash)}
-      </a>
+      {url ? (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-muted-foreground hover:text-foreground font-mono text-sm underline-offset-4 transition-colors hover:underline"
+          title={`View on ${explorerLabel}: ${txHash}`}
+          aria-label={`Transaction ${txHash.slice(0, 10)}… on ${explorerLabel}`}
+        >
+          {shortenTxHash(txHash)}
+        </a>
+      ) : (
+        <code className="text-muted-foreground font-mono text-sm" title={txHash}>
+          {shortenTxHash(txHash)}
+        </code>
+      )}
     </span>
   );
 }

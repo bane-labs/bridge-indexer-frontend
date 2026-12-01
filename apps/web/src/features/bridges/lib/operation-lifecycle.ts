@@ -1,3 +1,5 @@
+import { sameHex } from "./hex";
+
 import type { BackendBridgeOperation, BackendLifecycleEvidence } from "../types/backend-api";
 
 /**
@@ -97,8 +99,8 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
 export function outcomeTransactionLabel(op: BackendBridgeOperation): string {
   if (op.bridge_type === "message") return "Execution transaction";
   const hash = op.execution_tx_hash;
-  if (hash && op.lifecycle?.claim?.tx_hash === hash) return "Claim transaction";
-  if (hash && op.lifecycle?.distribution?.tx_hash === hash) return "Distribution transaction";
+  if (sameHex(hash, op.lifecycle?.claim?.tx_hash)) return "Claim transaction";
+  if (sameHex(hash, op.lifecycle?.distribution?.tx_hash)) return "Distribution transaction";
   return "Outcome transaction";
 }
 

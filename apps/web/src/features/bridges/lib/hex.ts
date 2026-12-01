@@ -1,0 +1,27 @@
+/** Hex digits with an optional 0x prefix; whole bytes are checked separately. */
+const HEX = /^(?:0x)?([0-9a-f]+)$/i;
+
+/**
+ * Whole-byte hex with exactly one lowercase 0x prefix, or undefined when not hex.
+ * Digits keep their order and case (Neo X checksum casing), including leading zeros.
+ */
+export function prefixedHex(value: string | undefined): string | undefined {
+  const digits = value === undefined ? undefined : HEX.exec(value.trim())?.[1];
+  return digits === undefined || digits.length % 2 !== 0 ? undefined : `0x${digits}`;
+}
+
+/** Whether two values are the same hex bytes, whatever their prefix or digit case. */
+export function sameHex(first: string | null | undefined, second: string | null | undefined) {
+  const canonical = prefixedHex(first ?? undefined)?.toLowerCase();
+  return canonical !== undefined && canonical === prefixedHex(second ?? undefined)?.toLowerCase();
+}
+
+/**
+ * Display form of a transaction hash or contract on either chain: prefixed hex, or malformed
+ * text as reported. Empty values and a bare prefix are missing. Not for account addresses.
+ */
+export function formatHex(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || /^0x$/i.test(trimmed)) return undefined;
+  return prefixedHex(trimmed) ?? trimmed;
+}
