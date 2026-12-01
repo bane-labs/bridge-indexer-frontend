@@ -320,14 +320,69 @@ test("directional details keep the requested direction and optional liveness", a
     )
   );
   renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" direction="x-to-n3" />);
-  expect((await screen.findAllByText("77")).length).toBeGreaterThan(0);
-  expect(screen.getByText("42")).toBeInTheDocument();
+  const state = await screen.findByRole("region", { name: "Observed bridge state" });
+  expect(await within(state).findByText("77")).toBeInTheDocument();
+  expect(within(state).queryByText("42")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "View operation 77 details" })).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "View operation 42 details" })
   ).not.toBeInTheDocument();
-  expect(await screen.findAllByText("Indexer liveness")).toHaveLength(2);
-  expect(screen.getAllByText("Indexed block:").length).toBe(4);
+  expect(await screen.findAllByText("Indexer liveness")).toHaveLength(1);
+  expect(screen.getAllByText("Indexed block:")).toHaveLength(2);
+});
+
+const untokened = { src_token: undefined, dst_token: undefined, src_token_symbol: undefined };
+test.each([
+  ["native", "native", "n3-to-x"],
+  ["native", "native", "x-to-n3"],
+  ["message", "message", "n3-to-x"],
+  ["message", "message", "x-to-n3"],
+  ["token", "token-pair-aaa-bbb", "n3-to-x"],
+  ["token", "token-pair-aaa-bbb", "x-to-n3"],
+] as const)("a %s %s page shows only the %s observed state", async (family, slug, direction) => {
+  const tokens = family === "token" ? {} : untokened;
+  const forward = { ...detailSync, ...tokens, bridge_type: family };
+  const reverse = { ...reverseDetailSync, ...tokens, bridge_type: family };
+  server.use(rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([forward, reverse]))));
+  renderWithProviders(<DetailRequest slug={slug} direction={direction} />);
+  const state = await screen.findByRole("region", { name: "Observed bridge state" });
+  const [shown, hidden] = direction === "n3-to-x" ? [forward, reverse] : [reverse, forward];
+  const label = direction === "n3-to-x" ? "Neo N3 → Neo X" : "Neo X → Neo N3";
+  expect(await within(state).findByText(String(shown.src_nonce))).toBeInTheDocument();
+  expect(within(state).getByText(String(shown.dst_nonce))).toBeInTheDocument();
+  expect(within(state).queryByText(String(hidden.src_nonce))).not.toBeInTheDocument();
+  expect(within(state).queryByText(String(hidden.dst_nonce))).not.toBeInTheDocument();
+  expect(within(state).getAllByText(label)).toHaveLength(1);
+  expect(within(state).getAllByLabelText(/^Operation: /)).toHaveLength(1);
+});
+
+test("a direction without its own instance keeps the pair identity from the reverse direction", async () => {
+  server.use(rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([reverseDetailSync]))));
+  renderWithProviders(<DetailRequest slug="token-ndmeme" direction="n3-to-x" />);
+  const pair = await screen.findByRole("region", { name: "Token pair identity" });
+  expect(within(pair).getByText("aaa")).toBeInTheDocument();
+  expect(within(pair).getByText("bbb")).toBeInTheDocument();
+  const state = screen.getByRole("region", { name: "Observed bridge state" });
+  expect(
+    within(state).getByText("The backend reports no state for this direction of the bridge.")
+  ).toBeInTheDocument();
+  expect(within(state).queryByText("77")).not.toBeInTheDocument();
+});
+
+test("a single direction card shows a longer root while copy keeps the full root", async () => {
+  server.use(rest.get("*/sync/instances", (_req, res, ctx) => res(ctx.json([detailSync]))));
+  const { user } = renderWithProviders(<DetailRequest slug="token-pair-aaa-bbb" />);
+  const root = await screen.findByTitle(sourceStateRoot);
+  expect(
+    within(root).getByText(sourceStateRoot.slice(0, 8) + "…" + sourceStateRoot.slice(-4))
+  ).toHaveClass("lg:hidden");
+  expect(
+    within(root).getByText(sourceStateRoot.slice(0, 18) + "…" + sourceStateRoot.slice(-16))
+  ).toHaveClass("hidden", "lg:inline");
+  const copy = jest.spyOn(navigator.clipboard, "writeText");
+  await user.click(screen.getByRole("button", { name: "Copy source state root" }));
+  expect(copy).toHaveBeenLastCalledWith(sourceStateRoot);
+  copy.mockRestore();
 });
 
 test("merged history retains pagination", async () => {
@@ -568,3 +623,24 @@ test.each([
     expect(label.parentElement).toHaveTextContent(shown);
   }
 );
+
+test("a symbol page with two pairs in one direction shows a card per pair with short roots", async () => {
+  server.use(
+    rest.get("*/sync/instances", (_req, res, ctx) =>
+      res(
+        ctx.json([
+          detailSync,
+          { ...otherPairSync, src_nonce: 501, dst_nonce: 500 },
+          reverseDetailSync,
+        ])
+      )
+    )
+  );
+  renderWithProviders(<DetailRequest slug="token-ndmeme" direction="n3-to-x" />);
+  const state = await screen.findByRole("region", { name: "Observed bridge state" });
+  expect(await within(state).findByText("501")).toBeInTheDocument();
+  expect(within(state).getByText("42")).toBeInTheDocument();
+  expect(within(state).queryByText("77")).not.toBeInTheDocument();
+  expect(within(state).getAllByLabelText(/^Operation: /)).toHaveLength(2);
+  expect(state.querySelector(".lg\\:inline")).toBeNull();
+});

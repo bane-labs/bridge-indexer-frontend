@@ -107,8 +107,8 @@ export function useBridgeHistory(slug: string, directionSlug: BridgeDirectionSlu
     data = history
       ? {
           history,
-          // Show both directions of the selected bridge; operation history stays
-          // scoped to the requested direction.
+          // Both directions of the selected bridge, so its token-pair identity stays exact;
+          // the detail view shows only the requested direction's observed state.
           statuses: mapSyncInstancesToStatuses(selection.instances),
           indexerState,
           historyLoading: operations.isPending,

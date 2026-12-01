@@ -25,7 +25,7 @@ import type { BridgeHistoryPageData } from "../types/bridge-history";
 
 interface BridgeDetailViewProps {
   history: BridgeHistoryPageData;
-  /** Matching directional bridge statuses (sync state) for this bridge. */
+  /** Sync state for both directions of this bridge; only the page's direction is shown. */
   statuses: DirectionalBridgeStatus[];
   /** Per-chain indexer state for liveness display. */
   indexerState?: BackendIndexerStateResponse;
@@ -36,8 +36,8 @@ interface BridgeDetailViewProps {
 }
 
 /**
- * Full detail view for a single bridge instance (both directions).
- * Composes: header → sync summary cards → history tables.
+ * Detail view for one direction of a bridge.
+ * Composes: header → observed state for that direction → history table.
  */
 export function BridgeDetailView({
   history,
@@ -89,20 +89,28 @@ export function BridgeDetailView({
         ? history.tokenPairId
         : undefined;
   }
+  const directionStatuses = statuses.filter(
+    (status) =>
+      status.sourceChain === first.sourceChain && status.destinationChain === first.destinationChain
+  );
   let stateContent = (
     <p className="text-muted-foreground text-sm">
-      Directional bridge state unavailable from the backend.
+      {statuses.length > 0
+        ? "The backend reports no state for this direction of the bridge."
+        : "Directional bridge state unavailable from the backend."}
     </p>
   );
   if (stateLoading) {
     stateContent = <p role="status">Loading bridge state…</p>;
   } else if (stateError) {
     stateContent = <p role="alert">Could not load directional bridge state.</p>;
-  } else if (statuses.length > 0) {
+  } else if (directionStatuses.length > 0) {
+    // One card per token pair in this direction; a single card gets the full width.
+    const single = directionStatuses.length === 1;
     stateContent = (
-      <div className="grid gap-4 xl:grid-cols-2">
-        {statuses.map((s) => (
-          <DirectionSyncCard key={s.id} status={s} indexerState={indexerState} />
+      <div className={single ? undefined : "grid gap-4 xl:grid-cols-2"}>
+        {directionStatuses.map((s) => (
+          <DirectionSyncCard key={s.id} status={s} indexerState={indexerState} wide={single} />
         ))}
       </div>
     );
@@ -179,9 +187,12 @@ export function BridgeDetailView({
 function DirectionSyncCard({
   status,
   indexerState,
+  wide,
 }: {
   status: DirectionalBridgeStatus;
   indexerState?: BackendIndexerStateResponse;
+  /** The only card on the page: show longer roots where the layout has room. */
+  wide?: boolean;
 }) {
   const directionLabel = getDirectionLabel(status.sourceChain, status.destinationChain);
   const srcLabel = getChainLabel(status.sourceChain);
@@ -250,7 +261,7 @@ function DirectionSyncCard({
           {/* State root row */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4">
             <div className="text-foreground/80 font-mono text-sm tabular-nums" title={sourceRoot}>
-              {shortenHash(sourceRoot, 8, 4)}
+              <RootText root={sourceRoot} wide={wide} />
               {sourceRoot && <CopyButton text={sourceRoot} label="Copy source state root" />}
             </div>
             <div className="flex w-36 flex-col items-center gap-1">
@@ -267,7 +278,7 @@ function DirectionSyncCard({
               className="text-foreground/80 text-right font-mono text-sm tabular-nums"
               title={destinationRoot}
             >
-              {shortenHash(destinationRoot, 8, 4)}
+              <RootText root={destinationRoot} wide={wide} />
               {destinationRoot && (
                 <CopyButton text={destinationRoot} label="Copy destination state root" />
               )}
@@ -303,6 +314,18 @@ function DirectionSyncCard({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Short root on phones; with room, a longer one. Title and copy always carry the full root. */
+function RootText({ root, wide }: { root?: string; wide?: boolean }) {
+  const short = shortenHash(root, 8, 4);
+  if (!wide) return short;
+  return (
+    <>
+      <span className="lg:hidden">{short}</span>
+      <span className="hidden lg:inline">{shortenHash(root, 18, 16)}</span>
+    </>
   );
 }
 
