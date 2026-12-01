@@ -974,7 +974,7 @@ describe("operational GET /health through the dashboard request path", () => {
       )
     ).toBeInTheDocument();
     expect(within(region).getByText("Token · Neo X → Neo N3").closest("li")).toHaveTextContent(
-      "3 arrival unverified: no arrival evidence past the threshold, but destination evidence is incomplete. No action unless verification shows them missing."
+      "3 arrival unverified: no arrival evidence past the relay threshold, but destination evidence is incomplete. No action unless verification shows them missing."
     );
     expect(within(region).queryByText(/overdue/)).not.toBeInTheDocument();
   });

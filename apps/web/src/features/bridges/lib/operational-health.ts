@@ -155,29 +155,33 @@ export interface RelayEntry {
   overdue: number;
   /** Past the threshold without arrival evidence, but destination evidence is incomplete. */
   unverified: number;
+  /** The direction or one of its token pairs is paused, which may block arrival. */
+  paused: boolean;
 }
 
 /**
  * What the relayer still owes, per direction, from the backend's arrival evidence. Operations that
- * arrived are never counted, whatever their claim or execution. `reported` is false when the
- * backend predates relay counts.
+ * arrived are never counted, whatever their claim or execution. `reported` is true only when every
+ * direction carries relay counts (the backend always sends them); otherwise the caller shows the
+ * legacy totals rather than claim anything about directions it has no counts for.
  */
 export function describeRelay(health: BackendOperationalHealth) {
   const entries: RelayEntry[] = [];
-  let reported = false;
+  let directions = 0;
   for (const bridge of health.bridges) {
     const bridgeLabel = BRIDGE_LABELS[bridge.bridgeType ?? ""] ?? bridge.bridgeType ?? "Bridge";
     for (const direction of bridge.directions ?? []) {
+      directions += 1;
       if (!direction.relay) continue;
-      reported = true;
       entries.push({
         key: `${bridge.bridgeType}-${direction.srcChain}-${direction.dstChain}`,
         label: `${bridgeLabel} · ${directionLabel(direction.srcChain, direction.dstChain)}`,
         awaiting: direction.relay.awaiting ?? 0,
         overdue: direction.relay.overdue ?? 0,
         unverified: direction.relay.unverified ?? 0,
+        paused: direction.paused === true || (direction.pausedInstances?.length ?? 0) > 0,
       });
     }
   }
-  return { entries, reported };
+  return { entries, reported: directions > 0 && entries.length === directions };
 }

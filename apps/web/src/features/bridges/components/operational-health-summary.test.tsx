@@ -183,7 +183,7 @@ test("arrived messages awaiting execution are not reported as pending relay", ()
       now={now}
     />
   );
-  expect(screen.getByText("Nothing awaiting relay in any direction.")).toBeInTheDocument();
+  expect(screen.getByText("Nothing counted as awaiting relay.")).toBeInTheDocument();
   expect(
     screen.getByText(/await a claim or a message execution are not counted/)
   ).toBeInTheDocument();
@@ -246,6 +246,70 @@ test("in-flight, overdue and unverified relays are distinct, and only overdue as
   );
   expect(screen.queryByText("Native · Neo X → Neo N3")).not.toBeInTheDocument();
   expect(screen.getAllByText(/Investigate the relayer/)).toHaveLength(1);
+  // Only the overdue line is highlighted; in flight and unverified stay neutral.
+  expect(screen.getByText(/1 overdue/)).toHaveClass("text-warning-text");
+  expect(screen.getByText(/2 in flight/)).not.toHaveClass("text-warning-text");
+  expect(screen.getByText(/1 arrival unverified/)).not.toHaveClass("text-warning-text");
+  expect(screen.getByText(/1 arrival unverified/)).toHaveTextContent(
+    "verification shows it missing"
+  );
+});
+
+test("overdue relays on a paused direction point to the pause, not the relayer", () => {
+  render(
+    <OperationalHealthSummary
+      health={getOperationalHealth(
+        relaySnapshot([
+          {
+            bridgeType: "native",
+            directions: [
+              {
+                srcChain: "neo_n3",
+                dstChain: "neo_x",
+                paused: true,
+                pausedBy: ["neo_x:bridge"],
+                relay: { ...zero, overdue: 2 },
+              },
+              { srcChain: "neo_x", dstChain: "neo_n3", paused: false, relay: { ...zero } },
+            ],
+            pending: 0,
+            stuck: 2,
+            stuckUnverified: 0,
+          },
+        ])
+      )}
+      now={now}
+    />
+  );
+  const line = screen.getByText(/2 overdue/);
+  expect(line).toHaveTextContent(
+    "paused, which may block arrival. Check the pause before investigating the relayer."
+  );
+  expect(line).not.toHaveClass("text-warning-text");
+  expect(screen.queryByText(/Investigate the relayer/)).not.toBeInTheDocument();
+});
+
+test("relay counts missing on some directions fall back to the legacy totals", () => {
+  render(
+    <OperationalHealthSummary
+      health={getOperationalHealth(
+        relaySnapshot([
+          {
+            bridgeType: "message",
+            directions: [
+              { srcChain: "neo_n3", dstChain: "neo_x", paused: false, relay: { ...zero } },
+              { srcChain: "neo_x", dstChain: "neo_n3", paused: false },
+            ],
+            pending: 3,
+            stuck: 0,
+          },
+        ])
+      )}
+      now={now}
+    />
+  );
+  expect(screen.queryByText(/Nothing counted as awaiting relay/)).not.toBeInTheDocument();
+  expect(screen.getByText(/3 in the legacy pending status/)).toBeInTheDocument();
 });
 
 test("without relay counts (older backend), legacy totals do not claim a relay problem", () => {
@@ -272,5 +336,5 @@ test("without relay counts (older backend), legacy totals do not claim a relay p
       /3 in the legacy pending status \(including any that arrived and await a claim or execution\), 0 stuck/
     )
   ).toBeInTheDocument();
-  expect(screen.queryByText(/Nothing awaiting relay/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Nothing counted as awaiting relay/)).not.toBeInTheDocument();
 });

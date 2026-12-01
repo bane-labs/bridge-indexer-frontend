@@ -346,10 +346,10 @@ function RelayLines({ entries }: { entries: RelayEntry[] }) {
       <p className="text-muted-foreground text-xs">
         What the relayer still owes, from arrival evidence. Operations that arrived and await a
         claim or a message execution are not counted: that is up to the recipient and shows in
-        operation history.
+        operation history. Store-only and result messages sent from Neo X are not tracked here.
       </p>
       {owing.length === 0 ? (
-        <p className="text-muted-foreground mt-1">Nothing awaiting relay in any direction.</p>
+        <p className="text-muted-foreground mt-1">Nothing counted as awaiting relay.</p>
       ) : (
         <ul className="mt-1 space-y-1">
           {owing.map((entry) => (
@@ -359,7 +359,14 @@ function RelayLines({ entries }: { entries: RelayEntry[] }) {
                 {entry.awaiting > 0 && (
                   <li>{entry.awaiting} in flight: requested and not yet arrived. No action.</li>
                 )}
-                {entry.overdue > 0 && (
+                {entry.overdue > 0 && entry.paused && (
+                  <li>
+                    {entry.overdue} overdue: not arrived past the relay threshold, but this
+                    direction or a token pair in it is paused, which may block arrival. Check the
+                    pause before investigating the relayer.
+                  </li>
+                )}
+                {entry.overdue > 0 && !entry.paused && (
                   <li className="text-warning-text">
                     {entry.overdue} overdue: not arrived past the relay threshold, with complete
                     destination evidence. Investigate the relayer.
@@ -367,9 +374,9 @@ function RelayLines({ entries }: { entries: RelayEntry[] }) {
                 )}
                 {entry.unverified > 0 && (
                   <li>
-                    {entry.unverified} arrival unverified: no arrival evidence past the threshold,
-                    but destination evidence is incomplete. No action unless verification shows them
-                    missing.
+                    {entry.unverified} arrival unverified: no arrival evidence past the relay
+                    threshold, but destination evidence is incomplete. No action unless verification
+                    shows {entry.unverified === 1 ? "it" : "them"} missing.
                   </li>
                 )}
               </ul>
