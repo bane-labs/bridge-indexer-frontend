@@ -208,7 +208,11 @@ test("a committed execution with a failed target call is executed, with the fail
   expect(
     field(message, "Result storage requested (store_result)").querySelector("dd")
   ).toHaveTextContent(/^Yes/);
+  // The verified sender is shown once, under Source.
   expect(field(message, "Metadata sender")).toHaveTextContent(
+    "Verified; shown as Message sender under Source"
+  );
+  expect(field(section(dialog, /^Source ·/), "Message sender")).toHaveTextContent(
     "d237b0efebfde59633394c6ef04485c241ab2e62"
   );
 });

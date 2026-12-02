@@ -25,3 +25,12 @@ export function formatHex(value: string | undefined): string | undefined {
   if (!trimmed || /^0x$/i.test(trimmed)) return undefined;
   return prefixedHex(trimmed) ?? trimmed;
 }
+
+/**
+ * A missing address or hash, or a placeholder the backend writes in its place ("unknown" for an
+ * N3 message's from_address). Exact values only: text that merely contains the word is real data.
+ */
+export function isMissingIdentifier(value: string | null | undefined): boolean {
+  const trimmed = value?.trim();
+  return !trimmed || trimmed.toLowerCase() === "unknown";
+}

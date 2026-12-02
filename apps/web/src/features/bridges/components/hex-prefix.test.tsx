@@ -240,7 +240,7 @@ test("missing and malformed hashes are never prefixed or linked", async () => {
     await within(sender).findByRole("link", { name: "View sender address on Neo N3 explorer" })
   ).toHaveAttribute(
     "href",
-    "https://dora.coz.io/address/neo3/mainnet/Nf5VoXhHy9Ce6SeTovaVUZBUrnL3HNGtSK"
+    "https://dora.coz.io/address/neo3/mainnet/NUs7KAx61ugfv9ZxsuQLEEJ9CZSc5tdsoU"
   );
   const destination = field(dialog, /^Destination ·/, "Transaction");
   expect(within(destination).getByText("request-42")).toBeInTheDocument();
