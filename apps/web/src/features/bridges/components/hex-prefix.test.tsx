@@ -233,9 +233,9 @@ test("missing and malformed hashes are never prefixed or linked", async () => {
   expect(within(table).getByTitle("request-42")).toHaveTextContent("request-42");
   const dialog = await openDrawer(user);
   expect(field(dialog, /^Source ·/, "Transaction")).toHaveTextContent(/^Unavailable$/);
-  // An N3 Hash160 account stays as reported; its link goes to the Base58 address.
+  // An N3 Hash160 account shows one 0x prefix; its link goes to the Base58 address.
   const sender = field(dialog, /^Source ·/, "Sender");
-  expect(within(sender).getByText(n3Hash160, { selector: "code" })).toBeInTheDocument();
+  expect(within(sender).getByText(`0x${n3Hash160}`, { selector: "code" })).toBeInTheDocument();
   expect(
     await within(sender).findByRole("link", { name: "View sender address on Neo N3 explorer" })
   ).toHaveAttribute(

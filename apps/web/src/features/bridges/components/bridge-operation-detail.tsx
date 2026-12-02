@@ -88,7 +88,7 @@ function explorerUrl(
   return getExplorerAddressUrl(chain, value);
 }
 
-/** Hashes, contracts and Neo X accounts show one 0x prefix; N3 accounts stay as reported. */
+/** Hashes, contracts and hex accounts show one 0x prefix; Base58 accounts stay as reported. */
 function ExplorerValue({
   value: reported,
   label,
@@ -102,7 +102,9 @@ function ExplorerValue({
 }) {
   // A placeholder is no identifier: no copy control, explorer link or "link unavailable" note.
   const known = isMissingIdentifier(reported) ? undefined : reported;
-  const value = kind === "address" && chain === "neo_n3" ? known : formatHex(known);
+  // Hex hashes on both chains get one 0x prefix (N3 script hashes included); Base58 and other
+  // non-hex text stay as reported. Explorer routes accept either form.
+  const value = formatHex(known);
   const [url, setUrl] = useState<string | undefined>();
   useEffect(() => {
     let active = true;
