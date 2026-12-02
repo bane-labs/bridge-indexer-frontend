@@ -186,9 +186,11 @@ test("arrived messages, executed or not, are not reported as pending relay", () 
   expect(screen.getByText("Nothing counted as awaiting relay.")).toBeInTheDocument();
   expect(
     screen.getByText(
-      /Arrived operations are excluded from relay counts\. See operation history for recorded execution or claim outcomes\./
+      /^What the relayer still owes, from arrival evidence\. Arrived operations are excluded from relay counts\. See operation history for recorded execution or claim outcomes\.$/
     )
   ).toBeInTheDocument();
+  // Neo X store-only and result messages are monitored since backend #59 (deployed and repaired).
+  expect(screen.queryByText(/not tracked/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/pending/)).not.toBeInTheDocument();
 });
 
