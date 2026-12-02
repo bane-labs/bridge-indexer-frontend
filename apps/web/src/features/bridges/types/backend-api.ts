@@ -104,6 +104,8 @@ export interface BackendDirectionalInstanceSync {
   dst_nonce?: number;
   src_block_number?: number;
   dst_block_number?: number;
+  /** Source state without an observed source request; its block and time are then absent. */
+  src_synthetic?: boolean;
   dst_synthetic?: boolean;
   src_observed_at?: string;
   dst_observed_at?: string;

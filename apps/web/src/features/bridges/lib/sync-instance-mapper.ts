@@ -60,6 +60,7 @@ function mapInstance(sync: BackendDirectionalInstanceSync): DirectionalBridgeSta
     sourceChain,
     destinationChain,
     source: {
+      synthetic: sync.src_synthetic,
       nonce: sync.src_nonce,
       root: formatStateRoot(sync.src_root),
       blockNumber: sync.src_block_number,

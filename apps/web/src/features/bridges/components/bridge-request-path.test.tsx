@@ -141,7 +141,8 @@ test("detail cards render backend state when history is empty and indexer state 
   expect(await screen.findByText("42")).toBeInTheDocument();
   expect(screen.getByTitle(sourceStateRoot)).toHaveTextContent("0x005a5a…5a5a");
   expect(screen.getByText("Block #123")).toBeInTheDocument();
-  expect(screen.getByLabelText("Indexer: Unknown")).toBeInTheDocument();
+  // No hardcoded indexer verdict; liveness has its own display.
+  expect(screen.queryByLabelText(/^Indexer:/)).not.toBeInTheDocument();
   expect(screen.getByText("Block Unavailable")).toBeInTheDocument();
   expect(screen.getByText("Block time Unavailable")).toBeInTheDocument();
   expect(screen.getByText("source")).toBeInTheDocument();
@@ -473,6 +474,8 @@ test.each(["n3-to-x", "x-to-n3"] as const)(
             {
               ...sync,
               status: "synced",
+              dst_nonce: sync.src_nonce,
+              delta_nonce: 0,
               src_root: ` 0x${root}\n`,
               dst_root: root.toUpperCase(),
             },
@@ -709,7 +712,7 @@ test.each([
     const state = await screen.findByRole("region", { name: "Observed bridge state" });
     expect(
       within(state).getByText(
-        "Block times are the on-chain times of the latest indexed events. Old activity alone does not mean indexing is stale."
+        "Indexed from bridge events, separately from the contract reads below. Block times are the on-chain times of the latest indexed events. Old activity alone does not mean indexing is stale."
       )
     ).toBeInTheDocument();
     // Each block is its heading's container; headings, not landmarks, so pairs never repeat regions.
@@ -766,7 +769,9 @@ test("block zero and a synthetic destination are shown as reported, not replaced
   }).parentElement!;
   expect(within(relay).getByText("Block Unavailable")).toBeInTheDocument();
   expect(within(relay).getByText("Block time Unavailable")).toBeInTheDocument();
-  expect(within(relay).getByText("Synthetic destination observation")).toBeInTheDocument();
+  expect(
+    within(relay).getByText("Synthetic destination observation (no arrival observed)")
+  ).toBeInTheDocument();
 });
 
 describe("operational GET /health through the dashboard request path", () => {
