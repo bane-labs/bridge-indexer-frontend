@@ -210,12 +210,26 @@ test("synthetic stale read: last good values stay visible with their time and a 
   const [n3, x] = await loaded();
   expect(within(n3!).getByText("Stale")).toBeInTheDocument();
   expect(n3).toHaveTextContent(
-    "The latest read failed (N3 height unavailable). Showing values read"
+    "The latest read failed (Neo N3 height unavailable). Showing values read"
   );
   expect(n3).toHaveTextContent("at height #15,383,750 or later; they may have changed since.");
   expect(within(n3!).getByRole("time")).toHaveAttribute("dateTime", "2026-12-02T10:01:00Z");
   expect(value(n3!, "Deposit fee")).toHaveTextContent("0.01 GAS");
   expect(within(x!).queryByText("Stale")).toBeNull();
+});
+
+test("synthetic stale Neo X read: a height failure names Neo X, not N3", async () => {
+  const config = JSON.parse(JSON.stringify(recordedBridgeConfig)) as BackendBridgeConfig;
+  config.native!.neo_x!.read = {
+    ...config.native!.neo_x!.read,
+    status: "stale",
+    error: "height_unavailable",
+  };
+  render(config, "native");
+  const [n3, x] = await loaded();
+  expect(x).toHaveTextContent("The latest read failed (Neo X height unavailable).");
+  expect(x).not.toHaveTextContent("N3");
+  expect(within(n3!).queryByText("Stale")).toBeNull();
 });
 
 test("synthetic incomplete discovery: unknown, never one-sided or a mismatch", async () => {
@@ -274,6 +288,25 @@ test("synthetic missing metadata: amounts stay raw and say why; fees keep their 
       "Decimals unknown, so the stored integer is shown as is."
   );
   expect(value(n3!, "Deposit fee")).toHaveTextContent(/^0\.01 GAS/);
+  // The contract fallback is one unbroken word: it must be allowed to wrap on phones.
+  expect(
+    within(value(n3!, "Minimum deposit")).getByText(
+      "token 0x57d1761945697a2257be76b756dcc9c19b512ff1"
+    )
+  ).toHaveClass("break-all");
+});
+
+test("synthetic missing symbol with known decimals: formatted, named by a wrapping contract", async () => {
+  const config = JSON.parse(JSON.stringify(recordedBridgeConfig)) as BackendBridgeConfig;
+  const min = config.token!.pairs![0]!.neo_x!.config!.min_withdrawal!;
+  min.asset = { ...min.asset, symbol: null };
+  render(config, "token", { pair: recordedNdmemePairId });
+  const [, x] = await loaded();
+  const label = within(value(x!, "Minimum withdrawal")).getByText(
+    "token 0xE816deE05cf6D0F2a57EB4C489241D8326B5d106"
+  );
+  expect(label).toHaveClass("break-all");
+  expect(value(x!, "Minimum withdrawal")).toHaveTextContent(/^10,000 token 0xE816/);
 });
 
 test("a contract-reported pause shows as a flag", async () => {

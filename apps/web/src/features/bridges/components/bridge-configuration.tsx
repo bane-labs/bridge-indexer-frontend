@@ -67,7 +67,8 @@ const ERRORS: Record<NonNullable<BackendConfigRead["error"]>, string> = {
   reverted: "call reverted",
   fault: "N3 FAULT",
   decode_error: "unexpected response layout",
-  height_unavailable: "N3 height unavailable",
+  // Named with the panel's chain in ReadStatus.
+  height_unavailable: "height unavailable",
   discovery_incomplete: "registry discovery incomplete",
 };
 
@@ -196,7 +197,7 @@ function Panels({ panels = [], section }: { panels?: ChainPanel[]; section: "con
               {panel.absent ? (
                 <p className="text-muted-foreground text-sm">{panel.absent}</p>
               ) : (
-                <ReadStatus read={panel.read} />
+                <ReadStatus chain={panel.chain} read={panel.read} />
               )}
               <dl className="grid gap-3">
                 {section === "config" && panel.identity}
@@ -218,8 +219,9 @@ function position(read: BackendConfigRead) {
 }
 
 /** Fresh reads stay quiet; stale, unavailable and pending reads say so. */
-function ReadStatus({ read }: { read?: BackendConfigRead }) {
-  const error = read?.error ? ` (${ERRORS[read.error] ?? read.error})` : "";
+function ReadStatus({ chain, read }: { chain: ChainId; read?: BackendConfigRead }) {
+  let error = read?.error ? ` (${ERRORS[read.error] ?? read.error})` : "";
+  if (read?.error === "height_unavailable") error = ` (${getChainLabel(chain)} height unavailable)`;
   if (read?.status === "fresh") {
     return (
       <p className="text-muted-foreground text-xs" title={read.last_success_at ?? undefined}>
@@ -277,12 +279,13 @@ function Amount({ amount, fee }: { amount?: BackendConfigAmount | null; fee?: bo
     <span className="block">
       {value.kind === "decimal" ? (
         <span title={`${value.raw} base units`}>
-          <span className="font-mono break-all tabular-nums">{value.text}</span> {value.asset}
+          <span className="font-mono break-all tabular-nums">{value.text}</span>{" "}
+          <span className="break-all">{value.asset}</span>
         </span>
       ) : (
         <>
           <span className="font-mono break-all tabular-nums">{value.raw}</span> raw units of{" "}
-          {value.asset}
+          <span className="break-all">{value.asset}</span>
           <span className="text-muted-foreground block text-xs">
             Decimals unknown, so the stored integer is shown as is.
           </span>
