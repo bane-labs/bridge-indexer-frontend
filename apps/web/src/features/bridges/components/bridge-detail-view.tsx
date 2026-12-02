@@ -14,6 +14,7 @@ import {
 } from "../lib/formatters";
 import { formatStateRoot, isStateRoot, stateRootsEqual } from "../lib/state-root";
 
+import { BridgeConfiguration } from "./bridge-configuration";
 import { BridgeHistorySection } from "./bridge-history-section";
 import { BridgeTokenPairIdentity } from "./bridge-token-pair-identity";
 import { CopyButton } from "./copy-button";
@@ -37,7 +38,8 @@ interface BridgeDetailViewProps {
 
 /**
  * Detail view for one direction of a bridge.
- * Composes: header → observed state for that direction → history table.
+ * Composes: header → observed state for that direction → configuration and contract state →
+ * history table.
  */
 export function BridgeDetailView({
   history,
@@ -168,6 +170,13 @@ export function BridgeDetailView({
         </p>
         {stateContent}
       </section>
+
+      <BridgeConfiguration
+        family={history.bridgeFamily}
+        sourceChain={first.sourceChain}
+        destinationChain={first.destinationChain}
+        tokenPairId={verifiedTokenPair}
+      />
 
       {historyContent}
     </>

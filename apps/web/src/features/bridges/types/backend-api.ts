@@ -173,3 +173,15 @@ export interface BackendIndexerStateResponse {
   neo_n3: BackendIndexerState | null;
   neo_x: BackendIndexerState | null;
 }
+
+// ---------------------------------------------------------------------------
+// GET /bridges/config — generated from the backend contract (backend #63, PR #64)
+// ---------------------------------------------------------------------------
+
+export type BackendBridgeConfig = HealthSchema<"BridgeConfig">;
+export type BackendConfigRead = HealthSchema<"ConfigRead">;
+export type BackendConfigAmount = HealthSchema<"Amount">;
+export type BackendExecutionWindow = HealthSchema<"ExecutionWindow">;
+export type BackendContractChainState = HealthSchema<"ContractChainState">;
+export type BackendTokenRegistry = HealthSchema<"TokenRegistry">;
+export type BackendTokenPair = HealthSchema<"TokenPair">;

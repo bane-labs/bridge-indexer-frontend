@@ -223,6 +223,62 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/bridges/config": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Bridge contract configuration and contract-read state
+     * @description Configuration of the native, token and message bridges on Neo N3 and Neo X, and the contract-read state
+     *     their configuration getters return, from a snapshot refreshed at startup and every 5 minutes. Requests
+     *     never call a chain. Contract-read state is not the indexed state of /sync/instances, and /health stays
+     *     the pause and relay assessment. Each section has its own read: fresh, stale (last good values kept after
+     *     a failed refresh), unavailable or pending. Amounts are exact integer strings with their asset (chain,
+     *     kind, contract) and decimals; a symbol never identifies an asset, and unknown metadata is null. Neo X
+     *     values of one refresh are read at one block; N3 values at the stated height or later; the two chains are
+     *     never read atomically together. execution_window is the current setting: each message's recorded deadline
+     *     stays authoritative. Always 200 once the server runs; before the first refresh every read is pending.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfig"];
+          };
+        };
+        /** @description Service Unavailable */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["internal_api.ErrorResponse"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -333,6 +389,13 @@ export interface components {
       /** @description raw contract value, decimal */
       value?: string;
     };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.Amount": {
+      asset?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.AssetRef"];
+      /** @description Decimals of the asset; null when its metadata is unknown. */
+      decimals?: number | null;
+      /** @description Exact base-10 integer as the contract stores it; never rounded. */
+      raw?: string;
+    };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.AmountFormat": {
       /**
        * @description Decimals of the raw amount as emitted by the source event: the shared
@@ -346,6 +409,35 @@ export interface components {
        *     fractional zeros and a bare decimal point trimmed.
        */
       display_precision?: number;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.AssetRef": {
+      /** @enum {string} */
+      chain?: "neo_n3" | "neo_x";
+      /**
+       * @description N3 script hash in display order (0x…) or Neo X checksummed address;
+       *     null only for native_coin.
+       */
+      contract?: string | null;
+      /**
+       * @description native_coin: Neo X's native GAS, which has no contract.
+       * @enum {string}
+       */
+      kind?: "nep17" | "erc20" | "native_coin";
+      /** @description Display only; null when unknown. */
+      symbol?: string | null;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfig": {
+      /** @enum {string} */
+      api_version?: "v1";
+      chains?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfigChains"];
+      message?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.MessageBridgeConfigs"];
+      native?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NativeBridgeConfigs"];
+      refresh_interval_seconds?: number;
+      token?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenBridgeConfigs"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfigChains": {
+      neo_n3?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ChainRefresh"];
+      neo_x?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ChainRefresh"];
     };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeOperationalHealth": {
       avg_completion_24h_seconds?: number;
@@ -399,6 +491,64 @@ export interface components {
       rpcStatus?: "reachable" | "unreachable";
       tipHeight?: number | null;
     };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.ChainRefresh": {
+      /** @description Chain position of the latest attempt; null when unknown. */
+      as_of?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ReadPosition"]
+        | null;
+      /**
+       * Format: date-time
+       * @description Start of the latest refresh attempt; null before the first.
+       */
+      last_attempt_at?: string | null;
+      /**
+       * Format: date-time
+       * @description Last refresh in which every section of this chain was read; null
+       *     before the first.
+       */
+      last_complete_success_at?: string | null;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead": {
+      /** @description Chain position of the values shown; null when there are none. */
+      as_of?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ReadPosition"]
+        | null;
+      /**
+       * @description Why the latest attempt failed; never RPC text. Absent when fresh or
+       *     pending. discovery_incomplete: registries only, see discovery_error.
+       * @enum {string}
+       */
+      error?:
+        | "rpc_error"
+        | "reverted"
+        | "fault"
+        | "decode_error"
+        | "height_unavailable"
+        | "discovery_incomplete";
+      /**
+       * Format: date-time
+       * @description Latest refresh attempt of this section; null when pending.
+       */
+      last_attempt_at?: string | null;
+      /**
+       * Format: date-time
+       * @description When the values shown were read; null when there are none.
+       */
+      last_success_at?: string | null;
+      /**
+       * @description fresh: read in this chain's latest refresh. stale: the latest refresh
+       *     failed for this section; the values are the last good ones.
+       *     unavailable: never read successfully; no values. pending: no refresh
+       *     has run yet.
+       * @enum {string}
+       */
+      status?: "fresh" | "stale" | "unavailable" | "pending";
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState": {
+      nonce?: number;
+      /** @description 32-byte root, 0x-prefixed hex, bytes as stored. */
+      root?: string;
+    };
     /** @enum {string} */
     "github_com_bane-labs_bridge-indexer-backend_internal_types.Direction":
       | "deposit"
@@ -439,6 +589,12 @@ export interface components {
       | "source_ahead"
       | "root_mismatch"
       | "unknown";
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.ExecutionWindow": {
+      /** @enum {string} */
+      unit?: "milliseconds" | "seconds";
+      /** @description Exact integer. */
+      value?: string;
+    };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.HealthIssue": {
       bridgeType?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"];
       chain?: string;
@@ -470,6 +626,126 @@ export interface components {
       | "healthy"
       | "degraded"
       | "unhealthy";
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageBridgeConfigs": {
+      neo_n3?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3Section"];
+      neo_x?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXSection"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageConfig": {
+      /** @description N3 script hash or Neo X address. */
+      execution_manager?: string;
+      execution_window?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ExecutionWindow"];
+      max_message_size_bytes?: number;
+      /** @description Messages per relayed batch arriving on this chain. */
+      max_messages_per_batch?: number;
+      /** @description Fee per message sent from this chain: N3 GAS, or native GAS on Neo X. */
+      sending_fee?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3Section": {
+      config?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.MessageConfig"]
+        | null;
+      contract?: string;
+      contract_state?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3State"]
+        | null;
+      read?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3State": {
+      /** @description Incoming: messages relayed from Neo X. */
+      evm_to_neo_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      /** @description Outgoing: messages sent from N3. */
+      neo_to_evm_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXSection": {
+      config?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.MessageConfig"]
+        | null;
+      contract?: string;
+      contract_state?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXState"]
+        | null;
+      read?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXState": {
+      /** @description Outgoing: messages sent from Neo X. */
+      evm_to_neo_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      executing_paused?: boolean;
+      /** @description Incoming: messages relayed from N3. */
+      neo_to_evm_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      paused?: boolean;
+      sending_paused?: boolean;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeBridgeConfigs": {
+      neo_n3?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Section"];
+      neo_x?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXSection"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Config": {
+      /**
+       * @description decimalScalingFactor: a base-10 exponent, not a multiplier. An amount
+       *     on this chain is the shared event amount × 10^exponent.
+       */
+      decimal_scaling_exponent?: number;
+      /** @description Fee per N3 → Neo X deposit, paid in N3 GAS. */
+      deposit_fee?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      max_deposit?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /** @description Cap on contract_state.total_deposited. */
+      max_total_deposited?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /** @description Withdrawals per relayed batch arriving on N3. */
+      max_withdrawals_per_batch?: number;
+      /** @description Per-deposit limits in native_token units, before scaling. */
+      min_deposit?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /** @description N3 token bridged as native (script hash). */
+      native_token?: string;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Section": {
+      config?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Config"]
+        | null;
+      contract?: string;
+      contract_state?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3State"]
+        | null;
+      read?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3State": {
+      /** @description Outgoing: deposits requested on N3. */
+      deposit_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      paused?: boolean;
+      total_deposited?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /** @description Incoming: withdrawals relayed from Neo X. */
+      withdrawal_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXConfig": {
+      /** @description decimalScalingFactor: a base-10 exponent, not a multiplier. */
+      decimal_scaling_exponent?: number;
+      /** @description Deposits per relayed batch arriving on Neo X. */
+      max_deposits_per_batch?: number;
+      max_withdrawal?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /**
+       * @description Per-withdrawal limits in native GAS, before scaling; a withdrawal must
+       *     also be a multiple of 10^decimal_scaling_exponent.
+       */
+      min_withdrawal?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /** @description Fee per Neo X → N3 withdrawal, in native GAS. */
+      withdrawal_fee?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXSection": {
+      config?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXConfig"]
+        | null;
+      contract?: string;
+      contract_state?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NeoXBridgeState"]
+        | null;
+      read?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.NeoXBridgeState": {
+      /** @description Incoming: deposits relayed from N3. */
+      deposit_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      paused?: boolean;
+      /** @description Outgoing: withdrawals requested on Neo X. */
+      withdrawal_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+    };
     /** @enum {string} */
     "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationStatus":
       | "pending"
@@ -518,6 +794,13 @@ export interface components {
       | "unhealthy"
       | "paused"
       | "unknown";
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.ReadPosition": {
+      /** @enum {string} */
+      chain?: "neo_n3" | "neo_x";
+      height?: number;
+      /** @enum {string} */
+      height_kind?: "block" | "at_least";
+    };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts": {
       /**
        * @description Requested on the source chain, not arrived yet, within the relay
@@ -571,6 +854,124 @@ export interface components {
        *     the total.
        */
       rootMismatches?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.SyncOffender"][];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenBridgeConfigs": {
+      pairs?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenPair"][];
+      registries?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistries"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenMetadata": {
+      decimals?: number | null;
+      /** Format: date-time */
+      read_at?: string | null;
+      symbol?: string | null;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Config": {
+      /** @description The Neo X token as this contract names it. */
+      counterpart_token?: string;
+      /** @description decimalScalingFactor: a base-10 exponent, not a multiplier. */
+      decimal_scaling_exponent?: number;
+      /** @description Fee per deposit, paid in N3 GAS (never the token). */
+      deposit_fee?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      max_deposit?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      max_withdrawals_per_batch?: number;
+      /** @description Per-deposit limits in this token, before scaling. */
+      min_deposit?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Side": {
+      config?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Config"]
+        | null;
+      contract_state?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3State"]
+        | null;
+      metadata?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenMetadata"];
+      read?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"];
+      token?: string;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3State": {
+      /** @description Outgoing: deposits requested on N3. */
+      deposit_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      paused?: boolean;
+      /** @description Incoming: withdrawals relayed from Neo X. */
+      withdrawal_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXConfig": {
+      /** @description The N3 token as this contract names it. */
+      counterpart_token?: string;
+      /** @description decimalScalingFactor: a base-10 exponent, not a multiplier. */
+      decimal_scaling_exponent?: number;
+      max_deposits_per_batch?: number;
+      max_withdrawal?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /** @description Per-withdrawal limits in this token, before scaling. */
+      min_withdrawal?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+      /** @description Fee per withdrawal, paid in native GAS (never the token). */
+      withdrawal_fee?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXSide": {
+      config?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXConfig"]
+        | null;
+      contract_state?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.NeoXBridgeState"]
+        | null;
+      metadata?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenMetadata"];
+      read?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"];
+      token?: string;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenPair": {
+      /**
+       * @description consistent: both sides fresh and naming each other. mismatch: both
+       *     fresh, one names a different counterpart. one_sided: one side fresh,
+       *     and the other chain's fresh complete registry lacks its counterpart.
+       *     unknown: anything else (a stale or unavailable side, an incomplete
+       *     registry). Stale and fresh values never confirm a pair.
+       * @enum {string}
+       */
+      consistency?: "consistent" | "mismatch" | "one_sided" | "unknown";
+      consistency_reason?: string;
+      /** @description Null when that chain does not register this side (or is not known to). */
+      neo_n3?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Side"]
+        | null;
+      /**
+       * @description The exact pair: N3 script hash and Neo X address. Null when not known:
+       *     the side naming it has never been read.
+       */
+      neo_n3_token?: string | null;
+      neo_x?:
+        | components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXSide"]
+        | null;
+      neo_x_token?: string | null;
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistries": {
+      neo_n3?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistry"];
+      neo_x?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistry"];
+    };
+    "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistry": {
+      /** @description At most this many tokens are enumerated. */
+      bound?: number;
+      contract?: string;
+      /**
+       * @description Latest discovery. complete: the verified end was reached (N3: the
+       *     whole list in one call; Neo X: a revert with empty data at the next
+       *     index), and tokens is that list. incomplete: see discovery_error; the
+       *     read is then stale or unavailable and tokens is the last complete list.
+       *     Absent while pending.
+       * @enum {string}
+       */
+      discovery?: "complete" | "incomplete";
+      /**
+       * @description Why discovery is incomplete. An RPC failure or unexpected revert is
+       *     never taken as the end of the registry.
+       * @enum {string}
+       */
+      discovery_error?: "rpc_error" | "reverted_unexpected" | "decode_error" | "bound_reached";
+      read?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"];
+      /**
+       * @description Registered tokens of the values shown (N3 script hashes or Neo X
+       *     addresses).
+       */
+      tokens?: string[];
     };
     "internal_api.ErrorResponse": {
       error?: string;
