@@ -114,9 +114,11 @@ test("recorded native bridge, N3 → Neo X: only this direction's contract nonce
   expect(value(n3!, "Total deposited")).toHaveTextContent("144,693.11365594 GAS");
   // The opposite direction (withdrawal nonce 2,267) is not shown, nor any unpaused flag.
   expect(section("Contract state")).not.toHaveTextContent("2,267");
-  expect(value(n3!, "Pause flags")).toHaveTextContent(/^Paused: no$/);
-  expect(value(x!, "Pause flags")).toHaveTextContent(/^Paused: no$/);
-  expect(section("Contract state")).toHaveTextContent("not the indexed relay state above");
+  expect(value(n3!, "Pause flags")).toHaveTextContent(/^PausedNot paused$/);
+  expect(value(x!, "Pause flags")).toHaveTextContent(/^PausedNot paused$/);
+  expect(section("Contract state")).toHaveTextContent(
+    "These are contract reads, not the indexed observations above."
+  );
 });
 
 test("Neo X → N3 shows the Neo X panel first with the withdrawal state", async () => {
@@ -309,16 +311,41 @@ test("synthetic missing symbol with known decimals: formatted, named by a wrappi
   expect(value(x!, "Minimum withdrawal")).toHaveTextContent(/^10,000 token 0xE816/);
 });
 
-test("a contract-reported pause shows as a flag", async () => {
+/** A message pause flag's state badge and what it blocks. */
+function flag(panel: HTMLElement, name: string) {
+  return within(value(panel, "Pause flags")).getByText(name).closest("li") as HTMLElement;
+}
+
+test("Neo X message flags: paused, not paused, and what each blocks", async () => {
   const config = JSON.parse(JSON.stringify(recordedBridgeConfig)) as BackendBridgeConfig;
-  config.message!.neo_x!.contract_state!.sending_paused = true;
+  config.message!.neo_x!.contract_state!.executing_paused = true;
   render(config, "message", { from: "neo_x" });
   const [x] = await loaded("Contract state");
-  expect(value(x!, "Pause flags")).toHaveTextContent(
-    /^Paused: noSending paused: yesExecuting paused: no$/
+  expect(flag(x!, "Bridge-wide pause")).toHaveTextContent(
+    "Bridge-wide pauseNot pausedBlocks sending from Neo X and storing messages arriving on it. Execution has its own pause."
   );
-  const [, n3] = panels("Contract state");
-  expect(value(n3!, "Pause flags")).toHaveTextContent("This contract reports no pause flag.");
+  expect(flag(x!, "Sending pause")).toHaveTextContent(
+    "Sending pauseNot pausedBlocks sending messages from Neo X."
+  );
+  // An executing pause is not a relay pause.
+  expect(flag(x!, "Executing pause")).toHaveTextContent(
+    "Executing pausePausedBlocks executing messages that have arrived on Neo X. It does not stop relaying or storing them."
+  );
+  expect(within(flag(x!, "Executing pause")).getByText("Paused")).toHaveClass("bg-warning/10");
+});
+
+test("an older response without N3 message flags shows them unavailable, not unpaused", async () => {
+  render(recordedBridgeConfig, "message");
+  const [n3] = await loaded("Contract state");
+  for (const name of ["Bridge-wide pause", "Sending pause", "Executing pause"]) {
+    expect(within(flag(n3!, name)).getByText("Unavailable")).toBeInTheDocument();
+    expect(flag(n3!, name)).not.toHaveTextContent(/Not paused|^Paused/);
+  }
+  expect(section("Contract state")).not.toHaveTextContent("reports no pause flag");
+  // N3's bridge-wide pause also blocks execution there.
+  expect(flag(n3!, "Bridge-wide pause")).toHaveTextContent(
+    "Blocks sending from Neo N3, storing messages arriving on it, and executing them."
+  );
 });
 
 test.each([
