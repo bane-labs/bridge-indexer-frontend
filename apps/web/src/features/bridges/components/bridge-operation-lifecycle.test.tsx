@@ -18,6 +18,7 @@ import {
   syntheticUnknownRawMessage,
 } from "@/test/fixtures/operation-lifecycle";
 
+import { formatSettledParts } from "../lib/bridge-history-formatters";
 import { buildRows } from "../lib/bridge-history-rows";
 import { formatTimestamp } from "../lib/formatters";
 
@@ -60,7 +61,6 @@ test("a claimed token keeps the relay and claim transactions separate", async ()
     "Relay",
     "Outcome",
     "Amount",
-    "Root",
     "Source Tx",
     "Relayed Tx",
     "Outcome Tx",
@@ -82,10 +82,10 @@ test("a claimed token keeps the relay and claim transactions separate", async ()
     "href",
     `https://xexplorer.neo.org/tx/${recordedTokenClaim.execution_tx_hash}`
   );
-  expect(within(table).getByText(formatTimestamp(recordedTokenClaim.settledAt!))).toHaveAttribute(
-    "title",
-    "2026-06-08T11:27:20.000Z"
-  );
+  const settled = formatSettledParts(recordedTokenClaim.settledAt!)!;
+  const time = within(table).getByText(settled.date).closest("time")!;
+  expect(time).toHaveTextContent(`${settled.date} ${settled.time}`);
+  expect(time).toHaveAttribute("title", "2026-06-08T11:27:20.000Z");
 
   await user.click(screen.getByRole("button", { name: "View operation 108 details" }));
   const dialog = await screen.findByRole("dialog");
@@ -163,7 +163,7 @@ test("an executable message read from the destination Store withholds the sender
   expect(within(table).getByRole("columnheader", { name: "Execution Tx" })).toBeInTheDocument();
   expect(within(table).getByText("Execute")).toBeInTheDocument();
   // Neo N3 relay link for an X → N3 message.
-  expect(within(table).getByRole("link", { name: /Transaction def33b86/ })).toHaveAttribute(
+  expect(within(table).getByRole("link", { name: /transaction 0xdef33b86/ })).toHaveAttribute(
     "href",
     `https://dora.coz.io/transaction/neo3/mainnet/0x${recordedExecutableMessage.settlement_tx_hash}`
   );
@@ -179,7 +179,9 @@ test("an executable message read from the destination Store withholds the sender
   expect(field(message, "Metadata timestamp (sender chain)")).toHaveTextContent(
     formatTimestamp("2026-11-08T10:05:02.000Z")
   );
-  expect(field(message, "Result requested")).toHaveTextContent("No");
+  expect(
+    field(message, "Result storage requested (store_result)").querySelector("dd")
+  ).toHaveTextContent(/^No/);
   expect(field(message, "Encoded metadata (hex, not the message payload)")).toHaveTextContent(
     recordedExecutableMessage.message!.metadata_hex!
   );
@@ -190,7 +192,10 @@ test("a committed execution with a failed target call is executed, with the fail
   const dialog = await openDrawer(syntheticFailedTargetMessage);
   const execution = section(dialog, /^Execution ·/);
   expect(field(execution, "Execution status")).toHaveTextContent("Executed");
-  expect(field(execution, "Target call result")).toHaveTextContent("Failed");
+  // An older response: the Neo X Execution event's flag, inside the result block.
+  expect(field(execution, "Target call")).toHaveTextContent(
+    "Target call failed; execution committed"
+  );
   expect(
     execution.getByRole("link", { name: "View execution transaction on Neo X explorer" })
   ).toHaveAttribute(
@@ -200,8 +205,14 @@ test("a committed execution with a failed target call is executed, with the fail
   expect(field(section(dialog, /^Relay ·/), "Relay block")).toHaveTextContent("#7,646,490");
   const message = section(dialog, /^Message$/);
   expect(field(message, "Metadata source")).toHaveTextContent("source MessageSend on Neo N3");
-  expect(field(message, "Result requested")).toHaveTextContent("Yes");
+  expect(
+    field(message, "Result storage requested (store_result)").querySelector("dd")
+  ).toHaveTextContent(/^Yes/);
+  // The verified sender is shown once, under Source.
   expect(field(message, "Metadata sender")).toHaveTextContent(
+    "Verified; shown as Message sender under Source"
+  );
+  expect(field(section(dialog, /^Source ·/), "Message sender")).toHaveTextContent(
     "d237b0efebfde59633394c6ef04485c241ab2e62"
   );
 });
@@ -217,7 +228,7 @@ test("store messages show execution as not applicable rather than unknown", asyn
   const dialog = await screen.findByRole("dialog");
   const execution = section(dialog, /^Execution ·/);
   expect(field(execution, "Execution transaction")).toHaveTextContent("Not applicable");
-  expect(within(dialog).queryByText("Result requested")).not.toBeInTheDocument();
+  expect(within(dialog).queryByText(/Result storage requested/)).not.toBeInTheDocument();
 });
 
 test("legacy responses keep the reported legacy columns", () => {
@@ -368,8 +379,8 @@ describe("raw message", () => {
     const dialog = await openDrawer(op);
     const raw = field(section(dialog, /^Raw message$/), "Raw message hex");
     expect(raw.querySelector("dd")).toHaveTextContent(/^0xdeadbeef$/);
-    expect(field(section(dialog, /^Execution ·/), "Target call result")).toHaveTextContent(
-      "Failed"
+    expect(field(section(dialog, /^Execution ·/), "Target call")).toHaveTextContent(
+      "Target call failed; execution committed"
     );
   });
 
@@ -385,4 +396,13 @@ describe("raw message", () => {
     expect(field(raw, "Read from")).toHaveTextContent("Unavailable");
     expect(field(raw, "Event position")).toHaveTextContent("Unavailable");
   });
+});
+
+test("a long outcome note stays visible and wraps instead of widening the column", () => {
+  renderTable(recordedClaimableUnknown);
+  const note = within(screen.getByRole("table")).getByText(
+    "Made claimable at relay; claim not verified"
+  );
+  expect(note).toBeVisible();
+  expect(note).toHaveClass("whitespace-normal", "max-w-48", "text-xs");
 });

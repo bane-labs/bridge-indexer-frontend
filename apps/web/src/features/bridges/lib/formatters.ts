@@ -40,18 +40,41 @@ export function shortenHash(hash: string | undefined, prefixLen = 6, suffixLen =
 }
 
 /**
- * Format an ISO timestamp in local time, including the timezone label.
+ * Format an ISO timestamp in local time, including the timezone label. Deadlines pass
+ * `withYear`, since they can lie in another year than the reader assumes.
  */
-export function formatTimestamp(iso: string | undefined): string {
+export function formatTimestamp(iso: string | undefined, withYear = false): string {
   if (!iso) return "Unknown";
   const date = new Date(iso);
   if (isNaN(date.getTime())) return "Invalid date";
   return date.toLocaleString("en-US", {
+    year: withYear ? "numeric" : undefined,
     month: "short",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
+    hour12: false,
+    timeZoneName: "short",
+  });
+}
+
+/**
+ * Local time with year, zone label and the source's fractional seconds (up to milliseconds),
+ * for exact values such as contract deadlines. Anything unparsable is returned as reported.
+ */
+export function formatExactTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (isNaN(date.getTime())) return iso;
+  const fraction = Math.min(/\.(\d+)/.exec(iso)?.[1]?.length ?? 0, 3) as 0 | 1 | 2 | 3;
+  return date.toLocaleString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    ...(fraction > 0 && { fractionalSecondDigits: fraction as 1 | 2 | 3 }),
     hour12: false,
     timeZoneName: "short",
   });

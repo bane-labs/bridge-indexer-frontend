@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Badge, Card, CardContent } from "@atlas/ui";
 
+import { compareDirectionalSides } from "../lib/bridge-comparison";
 import { buildBridgeContext } from "../lib/bridge-slugs";
 import { getTokenPairId } from "../lib/bridge-token-matching";
 import {
@@ -12,19 +13,22 @@ import {
   relativeTime,
   shortenHash,
 } from "../lib/formatters";
+import { formatStateRoot } from "../lib/state-root";
 
+import { BridgeConfiguration } from "./bridge-configuration";
 import { BridgeHistorySection } from "./bridge-history-section";
 import { BridgeTokenPairIdentity } from "./bridge-token-pair-identity";
 import { CopyButton } from "./copy-button";
-import { IndexerStatusBadge, SyncStatusBadge } from "./sync-status-badge";
+import { SyncStatusBadge } from "./sync-status-badge";
 
+import type { NonceComparison, RootComparison } from "../lib/bridge-comparison";
 import type { BackendIndexerState, BackendIndexerStateResponse } from "../types/backend-api";
 import type { ChainId, DirectionalBridgeStatus } from "../types/bridge";
 import type { BridgeHistoryPageData } from "../types/bridge-history";
 
 interface BridgeDetailViewProps {
   history: BridgeHistoryPageData;
-  /** Matching directional bridge statuses (sync state) for this bridge. */
+  /** Sync state for both directions of this bridge; only the page's direction is shown. */
   statuses: DirectionalBridgeStatus[];
   /** Per-chain indexer state for liveness display. */
   indexerState?: BackendIndexerStateResponse;
@@ -35,8 +39,9 @@ interface BridgeDetailViewProps {
 }
 
 /**
- * Full detail view for a single bridge instance (both directions).
- * Composes: header → sync summary cards → history tables.
+ * Detail view for one direction of a bridge.
+ * Composes: header → observed state for that direction → contract state → configuration →
+ * history table.
  */
 export function BridgeDetailView({
   history,
@@ -88,20 +93,28 @@ export function BridgeDetailView({
         ? history.tokenPairId
         : undefined;
   }
+  const directionStatuses = statuses.filter(
+    (status) =>
+      status.sourceChain === first.sourceChain && status.destinationChain === first.destinationChain
+  );
   let stateContent = (
     <p className="text-muted-foreground text-sm">
-      Directional bridge state unavailable from the backend.
+      {statuses.length > 0
+        ? "The backend reports no state for this direction of the bridge."
+        : "Directional bridge state unavailable from the backend."}
     </p>
   );
   if (stateLoading) {
     stateContent = <p role="status">Loading bridge state…</p>;
   } else if (stateError) {
     stateContent = <p role="alert">Could not load directional bridge state.</p>;
-  } else if (statuses.length > 0) {
+  } else if (directionStatuses.length > 0) {
+    // One card per token pair in this direction; a single card gets the full width.
+    const single = directionStatuses.length === 1;
     stateContent = (
-      <div className="grid gap-4 xl:grid-cols-2">
-        {statuses.map((s) => (
-          <DirectionSyncCard key={s.id} status={s} indexerState={indexerState} />
+      <div className={single ? undefined : "grid gap-4 xl:grid-cols-2"}>
+        {directionStatuses.map((s) => (
+          <DirectionSyncCard key={s.id} status={s} indexerState={indexerState} wide={single} />
         ))}
       </div>
     );
@@ -154,20 +167,19 @@ export function BridgeDetailView({
           Observed bridge state
         </h2>
         <p className="text-muted-foreground text-sm">
-          Bridge observations are event times. An older observation alone does not establish indexer
-          lag.
+          Indexed from bridge events, separately from the contract reads below. Block times are the
+          on-chain times of the latest indexed events. Old activity alone does not mean indexing is
+          stale.
         </p>
         {stateContent}
       </section>
 
-      <section aria-labelledby="bridge-configuration-heading" className="mb-8 space-y-2">
-        <h2 id="bridge-configuration-heading" className="text-lg font-semibold">
-          Configuration
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          Contract configuration is unavailable from the backend API for this bridge.
-        </p>
-      </section>
+      <BridgeConfiguration
+        family={history.bridgeFamily}
+        sourceChain={first.sourceChain}
+        destinationChain={first.destinationChain}
+        tokenPairId={verifiedTokenPair}
+      />
 
       {historyContent}
     </>
@@ -178,19 +190,23 @@ export function BridgeDetailView({
 function DirectionSyncCard({
   status,
   indexerState,
+  wide,
 }: {
   status: DirectionalBridgeStatus;
   indexerState?: BackendIndexerStateResponse;
+  /** The only card on the page: show longer roots where the layout has room. */
+  wide?: boolean;
 }) {
   const directionLabel = getDirectionLabel(status.sourceChain, status.destinationChain);
   const srcLabel = getChainLabel(status.sourceChain);
   const dstLabel = getChainLabel(status.destinationChain);
-  const lag =
-    status.deltaNonce ??
-    (status.source.nonce !== undefined && status.destination.nonce !== undefined
-      ? status.source.nonce - status.destination.nonce
-      : undefined);
-  const rootMatch = status.source.root === status.destination.root;
+  const sourceRoot = formatStateRoot(status.source.root);
+  const destinationRoot = formatStateRoot(status.destination.root);
+  const comparison = compareDirectionalSides(
+    status.source,
+    status.destination,
+    status.operationStatus === "synced"
+  );
 
   return (
     <Card className="gap-0">
@@ -198,10 +214,8 @@ function DirectionSyncCard({
         {/* Direction heading + status */}
         <div className="flex items-center justify-between gap-2">
           <span className="text-foreground text-sm font-semibold">{directionLabel}</span>
-          <div className="flex gap-2">
-            <SyncStatusBadge status={status.operationStatus} />
-            <IndexerStatusBadge status={status.indexerStatus} />
-          </div>
+          {/* The backend's verdict; indexer liveness has its own display below. */}
+          <SyncStatusBadge status={status.operationStatus} />
         </div>
 
         <p className="text-muted-foreground text-xs leading-relaxed">
@@ -230,11 +244,7 @@ function DirectionSyncCard({
               <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
                 Nonce
               </span>
-              {lag === undefined ? (
-                "Unavailable"
-              ) : (
-                <NonceLag lag={lag} syncStatus={status.operationStatus} />
-              )}
+              <NonceBadge comparison={comparison.nonce} />
             </div>
             <div className="text-right">
               <div className="font-mono text-lg font-semibold tabular-nums">
@@ -246,53 +256,35 @@ function DirectionSyncCard({
 
           {/* State root row */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4">
-            <div
-              className="text-foreground/80 font-mono text-sm tabular-nums"
-              title={status.source.root}
-            >
-              {shortenHash(status.source.root, 8, 4)}
-              {status.source.root && (
-                <CopyButton text={status.source.root} label="Copy source state root" />
-              )}
+            <div className="text-foreground/80 font-mono text-sm tabular-nums" title={sourceRoot}>
+              <RootText root={sourceRoot} wide={wide} />
+              {sourceRoot && <CopyButton text={sourceRoot} label="Copy source state root" />}
             </div>
             <div className="flex w-36 flex-col items-center gap-1">
               <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
                 State Root
               </span>
-              {status.source.root === undefined || status.destination.root === undefined ? (
-                "Unavailable"
-              ) : (
-                <RootMatchBadge match={rootMatch} />
-              )}
+              <RootBadge comparison={comparison.root} />
             </div>
             <div
               className="text-foreground/80 text-right font-mono text-sm tabular-nums"
-              title={status.destination.root}
+              title={destinationRoot}
             >
-              {shortenHash(status.destination.root, 8, 4)}
-              {status.destination.root && (
-                <CopyButton text={status.destination.root} label="Copy destination state root" />
+              <RootText root={destinationRoot} wide={wide} />
+              {destinationRoot && (
+                <CopyButton text={destinationRoot} label="Copy destination state root" />
               )}
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          {[status.source, status.destination].map((side, index) => (
-            <div key={index} className="text-muted-foreground space-y-0.5">
-              <p>{index === 0 ? "Source observation" : "Destination observation"}</p>
-              <div>
-                Block{" "}
-                {side.blockNumber === undefined
-                  ? "Unavailable"
-                  : formatBlockNumber(side.blockNumber)}
-              </div>
-              <div title={side.updatedAt}>
-                Observed {side.updatedAt ? relativeTime(side.updatedAt) : "Unavailable"}
-              </div>
-              {side.synthetic && <p>Synthetic destination observation</p>}
-            </div>
-          ))}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+          <LatestEvent label={`Latest source request · ${srcLabel}`} side={status.source} />
+          <LatestEvent
+            label={`Latest destination relay · ${dstLabel}`}
+            side={status.destination}
+            alignRight
+          />
         </div>
 
         {/* Chain indexer liveness */}
@@ -308,38 +300,82 @@ function DirectionSyncCard({
   );
 }
 
-function NonceLag({ lag, syncStatus }: { lag: number; syncStatus: string }) {
-  const absLag = Math.abs(lag);
-  if (absLag === 0) {
-    return (
-      <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold">
-        0 nonce difference
-      </span>
-    );
-  }
-  const color =
-    lag < 0 || syncStatus === "delayed" || syncStatus === "root_mismatch"
-      ? "bg-red-500/10 text-red-400"
-      : "bg-amber-500/10 text-amber-400";
+/** The latest indexed event on one side, as reported: block zero stays #0, absent values Unavailable. */
+function LatestEvent({
+  label,
+  side,
+  alignRight,
+}: {
+  label: string;
+  side: DirectionalBridgeStatus["source"];
+  alignRight?: boolean;
+}) {
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${color}`}
-    >
-      Destination {lag < 0 ? "ahead" : "behind"} by {absLag}
-    </span>
+    <div className={`text-muted-foreground min-w-0 space-y-0.5 ${alignRight ? "text-right" : ""}`}>
+      <h3 className="text-foreground/80 text-[11px] font-semibold">{label}</h3>
+      <div>
+        Block {side.blockNumber === undefined ? "Unavailable" : formatBlockNumber(side.blockNumber)}
+      </div>
+      <div title={side.updatedAt}>
+        Block time {side.updatedAt ? relativeTime(side.updatedAt) : "Unavailable"}
+      </div>
+      {side.synthetic && (
+        <p>
+          {alignRight
+            ? "Synthetic destination observation (no arrival observed)"
+            : "Synthetic source observation (no source request observed)"}
+        </p>
+      )}
+    </div>
   );
 }
 
-function RootMatchBadge({ match }: { match: boolean }) {
-  return match ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
-      ✓ Roots match
-    </span>
-  ) : (
-    <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-400">
-      ✕ Roots differ
-    </span>
+/** Short root on phones; with room, a longer one. Title and copy always carry the full root. */
+function RootText({ root, wide }: { root?: string; wide?: boolean }) {
+  const short = shortenHash(root, 8, 4);
+  if (!wide) return short;
+  return (
+    <>
+      <span className="lg:hidden">{short}</span>
+      <span className="hidden lg:inline">{shortenHash(root, 18, 16)}</span>
+    </>
   );
+}
+
+const PILL = "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold";
+const NEUTRAL = "bg-muted text-muted-foreground";
+const GOOD = "bg-emerald-500/10 text-emerald-500";
+const WARN = "bg-amber-500/10 text-amber-500";
+const BAD = "bg-red-500/10 text-red-400";
+
+/** Zero is green only with the backend's synced verdict; the sign keeps its direction. */
+function NonceBadge({ comparison }: { comparison: NonceComparison }) {
+  switch (comparison.kind) {
+    case "unavailable":
+      return <span>Unavailable</span>;
+    case "equal":
+      return (
+        <span className={`${PILL} ${comparison.synced ? GOOD : NEUTRAL}`}>0 nonce difference</span>
+      );
+    case "destination_behind":
+      return <span className={`${PILL} ${WARN}`}>Destination behind by {comparison.by}</span>;
+    case "destination_ahead":
+      return <span className={`${PILL} ${BAD}`}>Destination ahead by {comparison.by}</span>;
+  }
+}
+
+/** Roots are compared only at equal nonces; different checkpoints are not a mismatch. */
+function RootBadge({ comparison }: { comparison: RootComparison }) {
+  switch (comparison) {
+    case "unavailable":
+      return <span>Unavailable</span>;
+    case "different_checkpoints":
+      return <span className={`${PILL} ${NEUTRAL}`}>Different checkpoints</span>;
+    case "match":
+      return <span className={`${PILL} ${GOOD}`}>✓ Roots match</span>;
+    case "mismatch":
+      return <span className={`${PILL} ${BAD}`}>✕ Roots differ</span>;
+  }
 }
 
 // ─── Chain indexer liveness strip ─────────────────────────
@@ -403,10 +439,10 @@ function ChainIndexerLiveness({
   const dstLabel = getChainLabel(destinationChain);
 
   return (
-    <div className="border-t pt-3">
-      <div className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-wide uppercase">
+    <div className="bg-muted/40 border-border rounded-md border border-dashed px-3 py-2.5">
+      <h3 className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-wide uppercase">
         Indexer liveness
-      </div>
+      </h3>
       <div className="grid grid-cols-2 gap-2">
         <ChainIndexerLivenessRow state={srcState} label={srcLabel} />
         <ChainIndexerLivenessRow state={dstState} label={dstLabel} alignRight />

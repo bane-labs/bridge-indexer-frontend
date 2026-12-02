@@ -12,27 +12,30 @@ import {
   relativeTime,
   shortenHash,
 } from "../lib/formatters";
+import { formatStateRoot } from "../lib/state-root";
 
 import type { BridgeSideState, ChainId } from "../types/bridge";
 
 interface BridgeSideStatePanelProps {
   label: string;
   chainId: ChainId;
+  side: "source" | "destination";
   state: BridgeSideState;
 }
 
-export function BridgeSideStatePanel({ label, state }: BridgeSideStatePanelProps) {
+export function BridgeSideStatePanel({ label, side, state }: BridgeSideStatePanelProps) {
+  const root = formatStateRoot(state.root);
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(async () => {
-    if (!state.root) return;
-    const ok = await copyToClipboard(state.root);
+    if (!root) return;
+    const ok = await copyToClipboard(root);
     if (ok) {
       setCopied(true);
       notify.success("Copied to clipboard", { duration: 2000 });
       setTimeout(() => setCopied(false), 2000);
     }
-  }, [state.root]);
+  }, [root]);
 
   return (
     <div className="space-y-2">
@@ -43,15 +46,15 @@ export function BridgeSideStatePanel({ label, state }: BridgeSideStatePanelProps
 
         <dt className="text-muted-foreground">Root</dt>
         <dd className="flex items-center gap-1.5">
-          <span className="font-mono tabular-nums" title={state.root}>
-            {shortenHash(state.root)}
+          <span className="font-mono tabular-nums" title={root}>
+            {shortenHash(root)}
           </span>
-          {state.root !== undefined && (
+          {root !== undefined && (
             <button
               type="button"
               onClick={handleCopy}
               className="text-muted-foreground hover:text-foreground inline-flex shrink-0 cursor-pointer rounded p-0.5 text-xs transition-colors"
-              aria-label={`Copy root hash ${state.root}`}
+              aria-label={`Copy root hash ${root}`}
             >
               {copied ? "✓" : "⎘"}
             </button>
@@ -66,7 +69,11 @@ export function BridgeSideStatePanel({ label, state }: BridgeSideStatePanelProps
         {state.synthetic && (
           <>
             <dt className="text-muted-foreground">Observation</dt>
-            <dd>No destination execution required</dd>
+            <dd>
+              {side === "source"
+                ? "No source request observed"
+                : "No destination execution required"}
+            </dd>
           </>
         )}
         <dt className="text-muted-foreground">Observed</dt>

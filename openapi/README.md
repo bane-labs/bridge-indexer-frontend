@@ -27,19 +27,20 @@ This generates TypeScript types from the OpenAPI spec:
 3. **Commit both files**: The spec AND generated types must be committed together
 4. **TypeScript will catch breaking changes**: Compile errors indicate contract changes
 
-## Bridge indexer operations
+## Bridge indexer API
 
-`/operations` and `/operations/{nonce}`, with the schemas they reference, are copied unchanged from
-the bridge indexer backend's Swagger 2.0 contract (`docs/swagger/swagger.json` at backend commit
-`4addc5b`, PR #44) after a mechanical conversion with `swagger2openapi@7.0.8`. To update them,
-convert the backend's current `swagger.json` the same way, replace those two paths and their
-referenced schemas here, and run `pnpm api:gen`. Do not edit them by hand.
+`/operations`, `/operations/{nonce}`, `/health` and `/bridges/config`, with the schemas they
+reference, are copied unchanged from the bridge indexer backend's Swagger 2.0 contract
+(`docs/swagger/swagger.json` at backend commit `e0a5878`, unchanged at the head `1f0dd51` of backend
+PR #67 for issue #65, not yet merged, on top of backend `main` `4c98ac2`) after a mechanical
+conversion with `swagger2openapi@7.0.8`. `/health` replaces the template health check: the indexer
+serves that path. To update them, convert the backend's current `swagger.json` the same way, replace
+those paths and their referenced schemas here, and run `pnpm api:gen`. Do not edit them by hand.
 
 ## Example API Spec
 
 The current spec includes example endpoints:
 
-- `GET /health` - Health check
 - `GET /users` - List users (with pagination & search)
 - `POST /users` - Create user
 - `GET /users/{userId}` - Get user by ID

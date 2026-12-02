@@ -1,3 +1,5 @@
+import { isStateRoot, stateRootsEqual } from "./state-root";
+
 import type { BridgeSideState } from "../types/bridge";
 import type { ComparisonSummary } from "../types/bridge-state";
 
@@ -11,12 +13,12 @@ export function deriveComparisonSummary(
   if (
     source.nonce === undefined ||
     destination.nonce === undefined ||
-    !source.root?.trim() ||
-    !destination.root?.trim()
+    !isStateRoot(source.root) ||
+    !isStateRoot(destination.root)
   )
     return "unavailable";
   const nonceMatch = source.nonce === destination.nonce;
-  const rootMatch = source.root === destination.root;
+  const rootMatch = stateRootsEqual(source.root, destination.root);
 
   if (nonceMatch && rootMatch) return "nonce_and_root_match";
   if (!nonceMatch && !rootMatch) return "nonce_and_root_mismatch";
@@ -82,4 +84,43 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export type NonceComparison =
+  | { kind: "unavailable" }
+  /** `synced`: the backend's own verdict; equal nonces alone never assert sync. */
+  | { kind: "equal"; synced: boolean }
+  | { kind: "destination_behind" | "destination_ahead"; by: number };
+
+/** Roots are compared only at the same checkpoint (equal nonces). */
+export type RootComparison = "unavailable" | "different_checkpoints" | "match" | "mismatch";
+
+function isNonce(value: number | undefined): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * The directional summary's nonce and root comparison, from the reported observations.
+ * Missing or malformed nonces and roots stay unavailable; backend verdicts are not replaced.
+ */
+export function compareDirectionalSides(
+  source: BridgeSideState,
+  destination: BridgeSideState,
+  backendSynced: boolean
+): { nonce: NonceComparison; root: RootComparison } {
+  if (!isNonce(source.nonce) || !isNonce(destination.nonce)) {
+    return { nonce: { kind: "unavailable" }, root: "unavailable" };
+  }
+  const lag = source.nonce - destination.nonce;
+  if (lag !== 0) {
+    return {
+      nonce: { kind: lag > 0 ? "destination_behind" : "destination_ahead", by: Math.abs(lag) },
+      root: "different_checkpoints",
+    };
+  }
+  let root: RootComparison = "unavailable";
+  if (isStateRoot(source.root) && isStateRoot(destination.root)) {
+    root = stateRootsEqual(source.root, destination.root) ? "match" : "mismatch";
+  }
+  return { nonce: { kind: "equal", synced: backendSynced }, root };
 }

@@ -1,3 +1,5 @@
+import { stateRootsEqual } from "./state-root";
+
 import type {
   BridgeDashboardData,
   BridgeDashboardSummary,
@@ -21,7 +23,7 @@ export function deriveOperationStatus(
   if (source.nonce === undefined || destination.nonce === undefined) return "unknown";
 
   // If nonce and root match, the bridge is synced — regardless of data age.
-  if (source.nonce === destination.nonce && source.root === destination.root) {
+  if (source.nonce === destination.nonce && stateRootsEqual(source.root, destination.root)) {
     return "synced";
   }
 

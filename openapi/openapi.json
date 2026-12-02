@@ -22,16 +22,16 @@
   "paths": {
     "/health": {
       "get": {
-        "summary": "Health check",
-        "operationId": "getHealth",
-        "tags": ["system"],
+        "description": "Returns the latest scheduled health evaluation (HEALTH_CHECK_INTERVAL_SECONDS): verdict, issues,\nchain RPC and indexing state, pause state and operation counts per bridge, and the directional\nsync rollup. Requests never trigger chain RPC. Always 200 with a valid body, including unhealthy,\npaused and unknown verdicts; before the first evaluation overallStatus is unknown and checkedAt null.\nDeprecated pre-v1 fields (status, updated_at, and bridge_type, status, deposits_paused, withdrawals_paused\nand averages in each bridges entry) are still returned for existing consumers.",
+        "tags": ["health"],
+        "summary": "Get operational bridge health",
         "responses": {
           "200": {
-            "description": "Service is healthy",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HealthResponse"
+                  "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalHealth"
                 }
               }
             }
@@ -240,7 +240,7 @@
     },
     "/operations": {
       "get": {
-        "description": "Returns bridge operations with optional filtering by type, direction, status, and pagination.\nEach operation keeps every legacy field and adds the lifecycle projection: settlementStatus,\nsettledAt, settlement_tx_hash, executionStatus, execution_tx_hash, message and lifecycle.\nA projection field is present only when verified evidence or proven coverage establishes it;\nabsent means unknown (listed in lifecycle.unknown). executionStatus is null when execution\ndoes not apply (store and result messages).",
+        "description": "Returns bridge operations with optional filtering by type, direction, status, and pagination.\nEach operation keeps every legacy field and adds the lifecycle projection: settlementStatus,\nsettledAt, settlement_tx_hash, executionStatus, execution_tx_hash, message and lifecycle.\nA projection field is present only when verified evidence or proven coverage establishes it;\nabsent means unknown (listed in lifecycle.unknown). executionStatus is null when execution\ndoes not apply (store and result messages).\nexecutionAvailability says whether an unexecuted executable message can still execute:\n\"open\" until the executionDeadline its destination contract recorded, \"expired\" once indexed\ndestination blocks after the deadline show no execution, otherwise \"unknown\"; \"executed\" when\nexecutionStatus is executed (also after the deadline); \"not_applicable\" for assets, store and\nresult messages.",
         "tags": ["operations"],
         "summary": "List bridge operations",
         "parameters": [
@@ -314,7 +314,7 @@
     },
     "/operations/{nonce}": {
       "get": {
-        "description": "Returns all bridge operations matching the given nonce across all bridge types, directions and token pairs,\neach with the lifecycle projection described for GET /operations.",
+        "description": "Returns all bridge operations matching the given nonce across all bridge types, directions and token pairs,\neach with the lifecycle projection described for GET /operations. A nonce alone is not an identity:\nevery bridge type and direction has its own nonces. With bridge_type and direction (both required\ntogether) it returns that identity only (every token pair of a token nonce), read by key without\nscanning other operations; use them to follow message.result_messages and message.related_message.",
         "tags": ["operations"],
         "summary": "Get operations by nonce",
         "parameters": [
@@ -325,6 +325,24 @@
             "required": true,
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "description": "Exact identity: bridge type (with direction)",
+            "name": "bridge_type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["native", "token", "message"]
+            }
+          },
+          {
+            "description": "Exact identity: direction (with bridge_type)",
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["deposit", "withdrawal"]
             }
           }
         ],
@@ -354,6 +372,35 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/internal_api.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bridges/config": {
+      "get": {
+        "description": "Configuration of the native, token and message bridges on Neo N3 and Neo X, and the contract-read state\ntheir configuration getters return, from a snapshot refreshed at startup and every 5 minutes. Requests\nnever call a chain. Contract-read state is not the indexed state of /sync/instances, and /health stays\nthe pause and relay assessment. Each section has its own read: fresh, stale (last good values kept after\na failed refresh), unavailable or pending. Amounts are exact integer strings with their asset (chain,\nkind, contract) and decimals; a symbol never identifies an asset, and unknown metadata is null. Neo X\nvalues of one refresh are read at one block; N3 values at the stated height or later; the two chains are\nnever read atomically together. execution_window is the current setting: each message's recorded deadline\nstays authoritative. Always 200 once the server runs; before the first refresh every read is pending.",
+        "tags": ["bridges"],
+        "summary": "Bridge contract configuration and contract-read state",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfig"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -558,7 +605,7 @@
             "type": "string"
           },
           "index_trusted": {
-            "description": "Part of the recovered interval was located through the N3 event filter\nplugin's index rather than scanned (docs: N3 event filter plugin).",
+            "description": "Deprecated: never set; index-located ranges do not count as coverage.",
             "type": "boolean"
           },
           "proven": {
@@ -567,8 +614,191 @@
           "proven_through": {
             "type": "integer"
           },
+          "proven_through_time": {
+            "description": "Block time of proven_through, when its checkpoint recorded one. Absent\ndestination evidence is proven up to this time.",
+            "type": "string",
+            "format": "date-time"
+          },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_datastore.ExecutionDeadline": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "description": "destination chain: neo_n3 or neo_x",
+            "type": "string"
+          },
+          "contract": {
+            "type": "string"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "executed_at_read": {
+            "description": "The contract's executed flag at the read; diagnostic only, execution\nitself is established by indexed evidence.",
+            "type": "boolean"
+          },
+          "method": {
+            "type": "string"
+          },
+          "read_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settlement_tx_hash": {
+            "description": "The destination transaction that stored the message and the deadline.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "ms (N3) or s (Neo X)",
+            "type": "string"
+          },
+          "value": {
+            "description": "raw contract value, decimal",
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.Amount": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.AssetRef"
+          },
+          "decimals": {
+            "description": "Decimals of the asset; null when its metadata is unknown.",
+            "type": "integer",
+            "nullable": true
+          },
+          "raw": {
+            "description": "Exact base-10 integer as the contract stores it; never rounded.",
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.AmountFormat": {
+        "type": "object",
+        "required": ["amount_decimals"],
+        "properties": {
+          "amount_decimals": {
+            "description": "Decimals of the raw amount as emitted by the source event: the shared\n(smaller) decimals of the pair. Decimal value = amount / 10^amount_decimals.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "display_precision": {
+            "description": "Configured fractional digits to display: exactly this many (padded with\nzeros, trailing zeros kept, no decimal point when 0), rounded half up.\nAbsent: not configured; show the exact value without rounding, trailing\nfractional zeros and a bare decimal point trimmed.",
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.AssetRef": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string",
+            "enum": ["neo_n3", "neo_x"]
+          },
+          "contract": {
+            "description": "N3 script hash in display order (0x…) or Neo X checksummed address;\nnull only for native_coin.",
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "description": "native_coin: Neo X's native GAS, which has no contract.",
+            "type": "string",
+            "enum": ["nep17", "erc20", "native_coin"]
+          },
+          "symbol": {
+            "description": "Display only; null when unknown.",
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfig": {
+        "type": "object",
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "enum": ["v1"]
+          },
+          "chains": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfigChains"
+          },
+          "message": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.MessageBridgeConfigs"
+          },
+          "native": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NativeBridgeConfigs"
+          },
+          "refresh_interval_seconds": {
+            "type": "integer"
+          },
+          "token": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenBridgeConfigs"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeConfigChains": {
+        "type": "object",
+        "properties": {
+          "neo_n3": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ChainRefresh"
+          },
+          "neo_x": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ChainRefresh"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeOperationalHealth": {
+        "type": "object",
+        "properties": {
+          "avg_completion_24h_seconds": {
+            "type": "number"
+          },
+          "avg_completion_7d_seconds": {
+            "type": "number"
+          },
+          "bridgeType": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "bridge_type": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "deposits_paused": {
+            "type": "boolean"
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionHealth"
+            }
+          },
+          "pending": {
+            "description": "Deprecated: operations in the legacy pending status. It includes\noperations that already arrived, so it is not a relay measure; use\ndirections[].relay.",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus"
+          },
+          "stuck": {
+            "description": "Relay overdue in both directions (the sum of directions[].relay.overdue).",
+            "type": "integer"
+          },
+          "stuckUnverified": {
+            "description": "Arrival unverified in both directions (the sum of\ndirections[].relay.unverified).",
+            "type": "integer"
+          },
+          "uptime_percentage": {
+            "type": "number"
+          },
+          "withdrawals_paused": {
+            "type": "boolean"
           }
         }
       },
@@ -576,6 +806,120 @@
         "type": "string",
         "enum": ["native", "token", "message"],
         "x-enum-varnames": ["BridgeTypeNative", "BridgeTypeToken", "BridgeTypeMessage"]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.ChainHealth": {
+        "type": "object",
+        "properties": {
+          "gap": {
+            "type": "integer",
+            "nullable": true
+          },
+          "indexedHeight": {
+            "type": "integer",
+            "nullable": true
+          },
+          "indexing": {
+            "description": "current (idle at the tip, gap of at most one block), catching_up\n(behind and advancing), stalled (tip more than one block ahead, no\nprogress past the stall window) or unavailable (no tip or indexed\nheight).",
+            "type": "string",
+            "enum": ["current", "catching_up", "stalled", "unavailable"]
+          },
+          "lastProgressAt": {
+            "description": "Last time the indexed height was seen to advance.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "rpcStatus": {
+            "description": "reachable or unreachable at the last evaluation.",
+            "type": "string",
+            "enum": ["reachable", "unreachable"]
+          },
+          "tipHeight": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.ChainRefresh": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "description": "Chain position of the latest attempt; null when unknown.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ReadPosition"
+              }
+            ],
+            "nullable": true
+          },
+          "last_attempt_at": {
+            "description": "Start of the latest refresh attempt; null before the first.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "last_complete_success_at": {
+            "description": "Last refresh in which every section of this chain was read; null\nbefore the first.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "description": "Chain position of the values shown; null when there are none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ReadPosition"
+              }
+            ],
+            "nullable": true
+          },
+          "error": {
+            "description": "Why the latest attempt failed; never RPC text. Absent when fresh or\npending. discovery_incomplete: registries only, see discovery_error.",
+            "type": "string",
+            "enum": [
+              "rpc_error",
+              "reverted",
+              "fault",
+              "decode_error",
+              "height_unavailable",
+              "discovery_incomplete"
+            ]
+          },
+          "last_attempt_at": {
+            "description": "Latest refresh attempt of this section; null when pending.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "last_success_at": {
+            "description": "When the values shown were read; null when there are none.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "status": {
+            "description": "fresh: read in this chain's latest refresh. stale: the latest refresh\nfailed for this section; the values are the last good ones.\nunavailable: never read successfully; no values. pending: no refresh\nhas run yet.",
+            "type": "string",
+            "enum": ["fresh", "stale", "unavailable", "pending"]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState": {
+        "type": "object",
+        "properties": {
+          "nonce": {
+            "type": "integer"
+          },
+          "root": {
+            "description": "32-byte root, 0x-prefixed hex, bytes as stored.",
+            "type": "string"
+          }
+        }
       },
       "github_com_bane-labs_bridge-indexer-backend_internal_types.Direction": {
         "type": "string",
@@ -587,10 +931,951 @@
         "x-enum-descriptions": ["N3 → NeoX", "NeoX → N3"],
         "x-enum-varnames": ["DirectionDeposit", "DirectionWithdrawal"]
       },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionHealth": {
+        "type": "object",
+        "properties": {
+          "dstChain": {
+            "type": "string"
+          },
+          "pauseUnavailable": {
+            "description": "Flags that could not be read, as chain:flag.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "paused": {
+            "description": "true when a flag blocking requests on the source chain or arrival on\nthe destination chain is set; false when every such flag was read\nunset; null when a flag could not be read and none is set (treated as\nopen). Token-pair flags are reported in pausedInstances.",
+            "type": "boolean",
+            "nullable": true
+          },
+          "pausedBy": {
+            "description": "Set flags as chain:flag, e.g. neo_x:withdrawals.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pausedInstances": {
+            "description": "Token instances of an otherwise unpaused direction paused by a\ntoken-pair flag.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "relay": {
+            "description": "Relay obligations of this direction.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts"
+              }
+            ]
+          },
+          "srcChain": {
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncReason": {
+        "type": "string",
+        "enum": [
+          "SYNCED",
+          "SOURCE_NONCE_GREATER_THAN_DESTINATION",
+          "ROOT_MISMATCH_AT_EQUAL_NONCE",
+          "MISSING_STATE",
+          "INVARIANT_VIOLATION",
+          "MISSING_ROOT_AT_EQUAL_NONCE"
+        ],
+        "x-enum-varnames": [
+          "DirectionalSyncReasonSynced",
+          "DirectionalSyncReasonSourceNonceGreater",
+          "DirectionalSyncReasonRootMismatchAtEqualNonce",
+          "DirectionalSyncReasonMissingState",
+          "DirectionalSyncReasonInvariantViolation",
+          "DirectionalSyncReasonMissingRootAtEqualNonce"
+        ]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncStatus": {
+        "type": "string",
+        "enum": ["synced", "source_ahead", "root_mismatch", "unknown"],
+        "x-enum-varnames": [
+          "DirectionalSyncStatusSynced",
+          "DirectionalSyncStatusSourceAhead",
+          "DirectionalSyncStatusRootMismatch",
+          "DirectionalSyncStatusUnknown"
+        ]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.ExecutionWindow": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "enum": ["milliseconds", "seconds"]
+          },
+          "value": {
+            "description": "Exact integer.",
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.HealthIssue": {
+        "type": "object",
+        "properties": {
+          "bridgeType": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "chain": {
+            "type": "string"
+          },
+          "code": {
+            "description": "rpc_unavailable, tip_unavailable, indexer_unobserved, indexer_stalled,\npause_unavailable, coverage_unavailable, root_mismatch,\ndestination_ahead, destination_ahead_unverified, sync_state_missing,\nsync_root_unavailable,\nrelay_delayed, relay_assessment_unavailable, operations_stuck,\nstuck_unverified, evaluation_failed.",
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "description": "critical (unhealthy), warning (degraded) or unknown.",
+            "type": "string",
+            "enum": ["critical", "warning", "unknown"]
+          },
+          "since": {
+            "description": "When the condition was first observed, where its duration matters.",
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus": {
+        "type": "string",
+        "enum": ["healthy", "degraded", "unhealthy"],
+        "x-enum-varnames": ["HealthStatusHealthy", "HealthStatusDegraded", "HealthStatusUnhealthy"]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageBridgeConfigs": {
+        "type": "object",
+        "properties": {
+          "neo_n3": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3Section"
+          },
+          "neo_x": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXSection"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageConfig": {
+        "type": "object",
+        "properties": {
+          "execution_manager": {
+            "description": "N3 script hash or Neo X address.",
+            "type": "string"
+          },
+          "execution_window": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ExecutionWindow"
+          },
+          "max_message_size_bytes": {
+            "type": "integer"
+          },
+          "max_messages_per_batch": {
+            "description": "Messages per relayed batch arriving on this chain.",
+            "type": "integer"
+          },
+          "sending_fee": {
+            "description": "Fee per message sent from this chain: N3 GAS, or native GAS on Neo X.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3Section": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.MessageConfig"
+              }
+            ],
+            "nullable": true
+          },
+          "contract": {
+            "type": "string"
+          },
+          "contract_state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3State"
+              }
+            ],
+            "nullable": true
+          },
+          "read": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3State": {
+        "type": "object",
+        "properties": {
+          "evm_to_neo_state": {
+            "description": "Incoming: messages relayed from Neo X.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          },
+          "executing_paused": {
+            "description": "executingIsPaused(): messages arrived on N3 cannot be executed. Not a\nrelay pause: arrival (storeMessages) is governed by paused.",
+            "type": "boolean"
+          },
+          "neo_to_evm_state": {
+            "description": "Outgoing: messages sent from N3.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          },
+          "paused": {
+            "description": "isPaused(): no message can be sent, stored (arrive from Neo X) or\nexecuted on N3.",
+            "type": "boolean"
+          },
+          "sending_paused": {
+            "description": "sendingIsPaused(): no message can be sent from N3.",
+            "type": "boolean"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXSection": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.MessageConfig"
+              }
+            ],
+            "nullable": true
+          },
+          "contract": {
+            "type": "string"
+          },
+          "contract_state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXState"
+              }
+            ],
+            "nullable": true
+          },
+          "read": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXState": {
+        "type": "object",
+        "properties": {
+          "evm_to_neo_state": {
+            "description": "Outgoing: messages sent from Neo X.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          },
+          "executing_paused": {
+            "description": "The executingPaused field: messages arrived on Neo X cannot be\nexecuted. Not a relay pause.",
+            "type": "boolean"
+          },
+          "neo_to_evm_state": {
+            "description": "Incoming: messages relayed from N3.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          },
+          "paused": {
+            "description": "The paused field (messageBridgePaused()): no message can be sent or\nstored (arrive from N3) on Neo X. Execution is governed by\nexecuting_paused alone.",
+            "type": "boolean"
+          },
+          "sending_paused": {
+            "description": "The sendingPaused field: no message can be sent from Neo X.",
+            "type": "boolean"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeBridgeConfigs": {
+        "type": "object",
+        "properties": {
+          "neo_n3": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Section"
+          },
+          "neo_x": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXSection"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Config": {
+        "type": "object",
+        "properties": {
+          "decimal_scaling_exponent": {
+            "description": "decimalScalingFactor: a base-10 exponent, not a multiplier. An amount\non this chain is the shared event amount × 10^exponent.",
+            "type": "integer"
+          },
+          "deposit_fee": {
+            "description": "Fee per N3 → Neo X deposit, paid in N3 GAS.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          },
+          "max_deposit": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+          },
+          "max_total_deposited": {
+            "description": "Cap on contract_state.total_deposited.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          },
+          "max_withdrawals_per_batch": {
+            "description": "Withdrawals per relayed batch arriving on N3.",
+            "type": "integer"
+          },
+          "min_deposit": {
+            "description": "Per-deposit limits in native_token units, before scaling.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          },
+          "native_token": {
+            "description": "N3 token bridged as native (script hash).",
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Section": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3Config"
+              }
+            ],
+            "nullable": true
+          },
+          "contract": {
+            "type": "string"
+          },
+          "contract_state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3State"
+              }
+            ],
+            "nullable": true
+          },
+          "read": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeN3State": {
+        "type": "object",
+        "properties": {
+          "deposit_state": {
+            "description": "Outgoing: deposits requested on N3.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "total_deposited": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+          },
+          "withdrawal_state": {
+            "description": "Incoming: withdrawals relayed from Neo X.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXConfig": {
+        "type": "object",
+        "properties": {
+          "decimal_scaling_exponent": {
+            "description": "decimalScalingFactor: a base-10 exponent, not a multiplier.",
+            "type": "integer"
+          },
+          "max_deposits_per_batch": {
+            "description": "Deposits per relayed batch arriving on Neo X.",
+            "type": "integer"
+          },
+          "max_withdrawal": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+          },
+          "min_withdrawal": {
+            "description": "Per-withdrawal limits in native GAS, before scaling; a withdrawal must\nalso be a multiple of 10^decimal_scaling_exponent.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          },
+          "withdrawal_fee": {
+            "description": "Fee per Neo X → N3 withdrawal, in native GAS.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXSection": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NativeNeoXConfig"
+              }
+            ],
+            "nullable": true
+          },
+          "contract": {
+            "type": "string"
+          },
+          "contract_state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NeoXBridgeState"
+              }
+            ],
+            "nullable": true
+          },
+          "read": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.NeoXBridgeState": {
+        "type": "object",
+        "properties": {
+          "deposit_state": {
+            "description": "Incoming: deposits relayed from N3.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "withdrawal_state": {
+            "description": "Outgoing: withdrawals requested on Neo X.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          }
+        }
+      },
       "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationStatus": {
         "type": "string",
         "enum": ["pending", "completed", "stuck"],
         "x-enum-varnames": ["StatusPending", "StatusCompleted", "StatusStuck"]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalHealth": {
+        "type": "object",
+        "properties": {
+          "apiVersion": {
+            "type": "string",
+            "enum": ["v1"]
+          },
+          "bridges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeOperationalHealth"
+            }
+          },
+          "chains": {
+            "description": "Keyed by chain: neo_n3, neo_x. Empty before the first evaluation.",
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ChainHealth"
+            }
+          },
+          "checkedAt": {
+            "description": "Time of the evaluation; null before the first one.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "issueCount": {
+            "description": "Number of issues; Issues lists at most the first 20 by severity.",
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.HealthIssue"
+            }
+          },
+          "overallStatus": {
+            "enum": ["healthy", "degraded", "unhealthy", "paused", "unknown"],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalStatus"
+              }
+            ]
+          },
+          "status": {
+            "description": "Deprecated: the pre-v1 overall status (GET /health/bridges rules),\nkept for existing consumers during the additive rollout. Computed per\nrequest from stored state; absent if it cannot be computed.",
+            "enum": ["healthy", "degraded", "unhealthy"],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.HealthStatus"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "sync": {
+            "description": "Absent before the first evaluation.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncRollup"
+              }
+            ]
+          },
+          "updated_at": {
+            "description": "Deprecated: time of the pre-v1 status; use checkedAt.",
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.OperationalStatus": {
+        "type": "string",
+        "enum": ["healthy", "degraded", "unhealthy", "paused", "unknown"],
+        "x-enum-varnames": [
+          "OperationalHealthy",
+          "OperationalDegraded",
+          "OperationalUnhealthy",
+          "OperationalPaused",
+          "OperationalUnknown"
+        ]
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.ReadPosition": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string",
+            "enum": ["neo_n3", "neo_x"]
+          },
+          "height": {
+            "type": "integer"
+          },
+          "height_kind": {
+            "type": "string",
+            "enum": ["block", "at_least"]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.RelayCounts": {
+        "type": "object",
+        "properties": {
+          "awaiting": {
+            "description": "Requested on the source chain, not arrived yet, within the relay\nthreshold (STUCK_THRESHOLD_*): in flight, no action.",
+            "type": "integer"
+          },
+          "overdue": {
+            "description": "Not arrived past the relay threshold, and the destination chain's\nevidence is complete (history verified, indexed to its tip): the\nrelayer has not delivered them; investigate the relayer.",
+            "type": "integer"
+          },
+          "unverified": {
+            "description": "Past the relay threshold without arrival evidence, but the destination\nevidence is incomplete (unverified history, indexing behind, or an\noperation without a lifecycle identity): whether they arrived is\nunknown. Not an alert.",
+            "type": "integer"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncCounts": {
+        "type": "object",
+        "properties": {
+          "root_mismatch": {
+            "type": "integer"
+          },
+          "source_ahead": {
+            "type": "integer"
+          },
+          "synced": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "integer"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncOffender": {
+        "type": "object",
+        "properties": {
+          "bridgeType": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
+          },
+          "deltaNonce": {
+            "type": "integer"
+          },
+          "dstChain": {
+            "type": "string"
+          },
+          "dstToken": {
+            "type": "string"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncReason"
+          },
+          "srcChain": {
+            "type": "string"
+          },
+          "srcToken": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.DirectionalSyncStatus"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncRollup": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncCounts"
+          },
+          "worst": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncWorst"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.SyncWorst": {
+        "type": "object",
+        "properties": {
+          "byDeltaNonce": {
+            "description": "At most 10 instances with a positive nonce delta, by descending delta\nthen instance ID.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncOffender"
+            }
+          },
+          "rootMismatches": {
+            "description": "At most 10 root mismatches by instance ID; counts.root_mismatch has\nthe total.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.SyncOffender"
+            }
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenBridgeConfigs": {
+        "type": "object",
+        "properties": {
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenPair"
+            }
+          },
+          "registries": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistries"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenMetadata": {
+        "type": "object",
+        "properties": {
+          "decimals": {
+            "type": "integer",
+            "nullable": true
+          },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "symbol": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Config": {
+        "type": "object",
+        "properties": {
+          "counterpart_token": {
+            "description": "The Neo X token as this contract names it.",
+            "type": "string"
+          },
+          "decimal_scaling_exponent": {
+            "description": "decimalScalingFactor: a base-10 exponent, not a multiplier.",
+            "type": "integer"
+          },
+          "deposit_fee": {
+            "description": "Fee per deposit, paid in N3 GAS (never the token).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          },
+          "max_deposit": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+          },
+          "max_withdrawals_per_batch": {
+            "type": "integer"
+          },
+          "min_deposit": {
+            "description": "Per-deposit limits in this token, before scaling.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Side": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Config"
+              }
+            ],
+            "nullable": true
+          },
+          "contract_state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3State"
+              }
+            ],
+            "nullable": true
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenMetadata"
+          },
+          "read": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3State": {
+        "type": "object",
+        "properties": {
+          "deposit_state": {
+            "description": "Outgoing: deposits requested on N3.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "withdrawal_state": {
+            "description": "Incoming: withdrawals relayed from Neo X.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"
+              }
+            ]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXConfig": {
+        "type": "object",
+        "properties": {
+          "counterpart_token": {
+            "description": "The N3 token as this contract names it.",
+            "type": "string"
+          },
+          "decimal_scaling_exponent": {
+            "description": "decimalScalingFactor: a base-10 exponent, not a multiplier.",
+            "type": "integer"
+          },
+          "max_deposits_per_batch": {
+            "type": "integer"
+          },
+          "max_withdrawal": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+          },
+          "min_withdrawal": {
+            "description": "Per-withdrawal limits in this token, before scaling.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          },
+          "withdrawal_fee": {
+            "description": "Fee per withdrawal, paid in native GAS (never the token).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Amount"
+              }
+            ]
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXSide": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXConfig"
+              }
+            ],
+            "nullable": true
+          },
+          "contract_state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.NeoXBridgeState"
+              }
+            ],
+            "nullable": true
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenMetadata"
+          },
+          "read": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenPair": {
+        "type": "object",
+        "properties": {
+          "consistency": {
+            "description": "consistent: both sides fresh and naming each other. mismatch: both\nfresh, one names a different counterpart. one_sided: one side fresh,\nand the other chain's fresh complete registry lacks its counterpart.\nunknown: anything else (a stale or unavailable side, an incomplete\nregistry). Stale and fresh values never confirm a pair.",
+            "type": "string",
+            "enum": ["consistent", "mismatch", "one_sided", "unknown"]
+          },
+          "consistency_reason": {
+            "type": "string"
+          },
+          "neo_n3": {
+            "description": "Null when that chain does not register this side (or is not known to).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenN3Side"
+              }
+            ],
+            "nullable": true
+          },
+          "neo_n3_token": {
+            "description": "The exact pair: N3 script hash and Neo X address. Null when not known:\nthe side naming it has never been read.",
+            "type": "string",
+            "nullable": true
+          },
+          "neo_x": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenNeoXSide"
+              }
+            ],
+            "nullable": true
+          },
+          "neo_x_token": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistries": {
+        "type": "object",
+        "properties": {
+          "neo_n3": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistry"
+          },
+          "neo_x": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistry"
+          }
+        }
+      },
+      "github_com_bane-labs_bridge-indexer-backend_internal_types.TokenRegistry": {
+        "type": "object",
+        "properties": {
+          "bound": {
+            "description": "At most this many tokens are enumerated.",
+            "type": "integer"
+          },
+          "contract": {
+            "type": "string"
+          },
+          "discovery": {
+            "description": "Latest discovery. complete: the verified end was reached (N3: the\nwhole list in one call; Neo X: a revert with empty data at the next\nindex), and tokens is that list. incomplete: see discovery_error; the\nread is then stale or unavailable and tokens is the last complete list.\nAbsent while pending.",
+            "type": "string",
+            "enum": ["complete", "incomplete"]
+          },
+          "discovery_error": {
+            "description": "Why discovery is incomplete. An RPC failure or unexpected revert is\nnever taken as the end of the registry.",
+            "type": "string",
+            "enum": ["rpc_error", "reverted_unexpected", "decode_error", "bound_reached"]
+          },
+          "read": {
+            "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.ConfigRead"
+          },
+          "tokens": {
+            "description": "Registered tokens of the values shown (N3 script hashes or Neo X\naddresses).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "internal_api.ErrorResponse": {
         "type": "object",
@@ -635,6 +1920,32 @@
           },
           "tx_hash": {
             "type": "string"
+          }
+        }
+      },
+      "internal_api.ExecutionResult": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "description": "Chain that executed the message: \"neo_x\" (N3 to Neo X messages) or\n\"neo_n3\" (Neo X to N3 messages).",
+            "type": "string",
+            "enum": ["neo_x", "neo_n3"]
+          },
+          "chunks": {
+            "description": "N3 only: the number of Execution events. 1: the result was emitted\nwhole. More: its StdLib serialization exceeded the contract's\nmaxMessageSize, was emitted in chunks, and result is reassembled\nfrom them.",
+            "type": "integer"
+          },
+          "result": {
+            "description": "N3 only: the value the target method returned, as a typed stack item\nin neo-go typed JSON (ByteString and Buffer values base64; a void\nmethod gives {\"type\":\"Any\"}). N3 has no success flag and none is\nderived: a returned Boolean false is a successful call's value. A\ntarget invocation that faults or aborts is not caught by the bridge,\nso no execution is committed and there is no result.",
+            "type": "object"
+          },
+          "return_data": {
+            "description": "Neo X only: the call's raw return data (revert data when it failed),\nhex with 0x prefix; \"0x\" is empty.",
+            "type": "string"
+          },
+          "success": {
+            "description": "Neo X only: the contract's success flag for the target call. False\nwhen the call failed and the message allowed failure; the execution\nis still committed. A failing call that was not allowed to fail\nreverts the execution, which then does not happen.",
+            "type": "boolean"
           }
         }
       },
@@ -685,6 +1996,15 @@
             ],
             "nullable": true
           },
+          "execution_deadline": {
+            "description": "Where executionDeadline was read, or null.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_datastore.ExecutionDeadline"
+              }
+            ],
+            "nullable": true
+          },
           "settlement": {
             "description": "Destination arrival (relay) observation, or null.",
             "allOf": [
@@ -706,6 +2026,14 @@
       "internal_api.MessageInfo": {
         "type": "object",
         "properties": {
+          "execution_result": {
+            "description": "The result emitted when the message executed. Present with execution\nevidence, whatever metadata.store_result says.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.ExecutionResult"
+              }
+            ]
+          },
           "metadata": {
             "description": "Decoded metadata.",
             "allOf": [
@@ -734,6 +2062,22 @@
             "description": "The raw message bytes (the MessageSend message argument, not its\nmetadata or any execution result), hex with 0x prefix. \"0x\" is an\nobserved empty message. Absent: unknown (not indexed yet).",
             "type": "string"
           },
+          "related_message": {
+            "description": "Result messages: the executable message this one answers. Absent\nwhen its metadata is unknown.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.RelatedMessage"
+              }
+            ]
+          },
+          "result_messages": {
+            "description": "Executable messages: the result messages sent back, and whether the\nlookup is complete. Also given when the type is not indexed but\nexecution evidence or an indexed result message shows it executable.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/internal_api.ResultMessages"
+              }
+            ]
+          },
           "type": {
             "description": "\"execute\", \"store\" or \"return\". Absent: unknown.",
             "type": "string",
@@ -753,11 +2097,11 @@
             "type": "string"
           },
           "store_result": {
-            "description": "Executable messages: whether the execution result is sent back.",
+            "description": "Executable messages: whether the destination contract stores the\nexecution result. Only a stored result can later be sent back, by\nanyone calling sendResultMessage; storing it never sends it. The\nemitted result (execution_result) is observable either way.",
             "type": "boolean"
           },
           "timestamp": {
-            "description": "seconds, as set by the sender's chain",
+            "description": "Unix seconds when the message was sent. N3-origin metadata carries\nmilliseconds (Runtime.getTime); they are truncated to seconds here and\nremain exact in metadata_hex.",
             "type": "integer"
           }
         }
@@ -772,6 +2116,14 @@
           "amount": {
             "description": "string to avoid big.Int JSON issues",
             "type": "string"
+          },
+          "amount_format": {
+            "description": "How to render the raw amount. Absent: unknown (messages, unlisted or\nincomplete token pairs).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.AmountFormat"
+              }
+            ]
           },
           "bridge_type": {
             "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.BridgeType"
@@ -796,6 +2148,17 @@
           },
           "direction": {
             "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"
+          },
+          "executionAvailability": {
+            "description": "Whether the operation can still execute; always present. \"executed\"\n(executionStatus executed, also after the deadline); \"open\" (not\nexecuted and the request time is at or before executionDeadline);\n\"expired\" (not executed, and indexed destination coverage reaches a\nblock after executionDeadline, so it can no longer execute); \"unknown\"\n(execution, the deadline or expiry not established: coverage not\nproven, not arrived, deadline not read yet, or the deadline passed but\ncoverage does not reach it yet); \"not_applicable\" (assets, store and\nresult messages). Never derived from the clock alone.",
+            "type": "string",
+            "enum": ["executed", "open", "expired", "unknown", "not_applicable"]
+          },
+          "executionDeadline": {
+            "description": "The execution deadline the destination contract recorded for this\nmessage when it arrived (its ExecutableState; N3 keeps milliseconds).\nExecution is accepted in a block whose time is at or before it. Null\nwhen execution does not apply; absent when unknown. Provenance:\nlifecycle.execution_deadline.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "executionStatus": {
             "description": "\"executed\", \"not_executed\", or null for store/result messages. Absent: unknown.",
@@ -886,6 +2249,94 @@
             }
           },
           "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "internal_api.RelatedMessage": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "enum": ["deposit", "withdrawal"],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"
+              }
+            ]
+          },
+          "found": {
+            "description": "Whether the original's operation record is stored.",
+            "type": "boolean"
+          },
+          "nonce": {
+            "type": "integer"
+          }
+        }
+      },
+      "internal_api.ResultMessage": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "description": "Identity of the result message: bridge_type message, this direction\nand nonce (GET /operations/{nonce}?bridge_type=message&direction=…).",
+            "enum": ["deposit", "withdrawal"],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/github_com_bane-labs_bridge-indexer-backend_internal_types.Direction"
+              }
+            ]
+          },
+          "found": {
+            "description": "Whether its operation record is stored.",
+            "type": "boolean"
+          },
+          "metadata_source": {
+            "description": "Where its related nonce was read: \"source\" (MessageSend) or\n\"destination_store\" (Store metadata).",
+            "type": "string",
+            "enum": ["source", "destination_store"]
+          },
+          "nonce": {
+            "type": "integer"
+          },
+          "settledAt": {
+            "description": "Block time and transaction of its arrival; present when settled.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "settlementStatus": {
+            "description": "Its arrival, as the operation's own settlementStatus: \"settled\", or\n\"not_settled\" only on proven destination coverage. Absent: unknown.",
+            "type": "string",
+            "enum": ["settled", "not_settled"]
+          },
+          "settlement_tx_hash": {
+            "type": "string"
+          }
+        }
+      },
+      "internal_api.ResultMessages": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Result messages whose metadata names this message, by nonce.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/internal_api.ResultMessage"
+            }
+          },
+          "lookup": {
+            "description": "\"complete\": every result message sent from searched_chain up to\nsearched_through is listed. \"incomplete\": items may be missing (see\nlookup_reason); the items found are still listed.",
+            "type": "string",
+            "enum": ["complete", "incomplete"]
+          },
+          "lookup_reason": {
+            "type": "string"
+          },
+          "searched_chain": {
+            "description": "The chain result messages are sent from: the one that executed this\nmessage.",
+            "type": "string",
+            "enum": ["neo_x", "neo_n3"]
+          },
+          "searched_through": {
+            "description": "Block height through which the search is complete; with \"complete\".",
             "type": "integer"
           }
         }

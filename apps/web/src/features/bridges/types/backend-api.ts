@@ -33,7 +33,12 @@ export type BackendOperationLifecycle = Pick<
   | "execution_tx_hash"
   | "message"
   | "lifecycle"
+  | "amount_format"
+  | "executionAvailability"
+  | "executionDeadline"
 >;
+/** How to render `amount` (backend #32). Absent on messages, unlisted pairs and older backends. */
+export type BackendAmountFormat = NonNullable<GeneratedOperation["amount_format"]>;
 export type BackendLifecycleEvidence = components["schemas"]["internal_api.Evidence"];
 
 export interface BackendBridgeOperation extends BackendOperationLifecycle {
@@ -99,6 +104,8 @@ export interface BackendDirectionalInstanceSync {
   dst_nonce?: number;
   src_block_number?: number;
   dst_block_number?: number;
+  /** Source state without an observed source request; its block and time are then absent. */
+  src_synthetic?: boolean;
   dst_synthetic?: boolean;
   src_observed_at?: string;
   dst_observed_at?: string;
@@ -108,50 +115,40 @@ export interface BackendDirectionalInstanceSync {
 }
 
 // ---------------------------------------------------------------------------
-// GET /health
+// GET /health — generated from the backend contract (backend #15, PR #48)
 // ---------------------------------------------------------------------------
 
-export type BackendHealthStatus = "healthy" | "degraded" | "unhealthy";
+type Schemas = components["schemas"];
+type HealthSchema<K extends string> =
+  Schemas[`github_com_bane-labs_bridge-indexer-backend_internal_types.${K}` & keyof Schemas];
 
-export interface BackendBridgeHealth {
-  bridge_type: BackendBridgeType;
-  status: BackendHealthStatus;
-  deposits_paused: boolean;
-  withdrawals_paused: boolean;
-  avg_completion_24h_seconds?: number;
-  avg_completion_7d_seconds?: number;
-  uptime_percentage?: number;
-}
+/** A GET /health body as received: operational (v1), pre-v1 legacy, or unrecognized. */
+export type BackendHealthResponse = HealthSchema<"OperationalHealth">;
+export type BackendHealthIssue = HealthSchema<"HealthIssue">;
+export type BackendChainHealth = HealthSchema<"ChainHealth">;
+export type BackendBridgeOperationalHealth = HealthSchema<"BridgeOperationalHealth">;
+export type BackendDirectionHealth = HealthSchema<"DirectionHealth">;
 
-export interface BackendLegacyHealth {
-  status: BackendHealthStatus;
-  bridges: BackendBridgeHealth[];
-  updated_at: string;
-}
+/**
+ * An operational response. The backend always sends these fields (no omitempty in its Go types),
+ * though its Swagger marks none required; `getOperationalHealth` checks them before narrowing.
+ */
+export type BackendOperationalHealth = BackendHealthResponse &
+  Required<
+    Pick<
+      BackendHealthResponse,
+      "apiVersion" | "overallStatus" | "summary" | "issueCount" | "issues" | "chains" | "bridges"
+    >
+  > & { checkedAt: string | null };
 
-export interface BackendOperationalHealth {
-  apiVersion: "v1";
-  overallStatus: BackendHealthStatus | "paused" | "unknown";
-  checkedAt: string | null;
-  summary: string;
-  issueCount: number;
-  issues: {
-    code: string;
-    severity: string;
-    message: string;
-    chain?: string;
-    instanceId?: string;
-    since?: string;
-  }[];
-  bridges: {
-    bridgeType: BackendBridgeType;
-    directions: { srcChain: string; dstChain: string; paused: boolean | null }[];
-    pending: number;
-    stuck: number;
-  }[];
-}
-
-export type BackendOverallHealth = BackendLegacyHealth | BackendOperationalHealth;
+/** A pre-v1 response: the fields the operational response still carries as deprecated. */
+export type BackendLegacyHealth = Required<Pick<BackendHealthResponse, "status">> &
+  Pick<BackendHealthResponse, "updated_at"> & {
+    bridges: (Required<
+      Pick<BackendBridgeOperationalHealth, "bridge_type" | "deposits_paused" | "withdrawals_paused">
+    > &
+      BackendBridgeOperationalHealth)[];
+  };
 
 // ---------------------------------------------------------------------------
 // GET /health/delays
@@ -178,3 +175,15 @@ export interface BackendIndexerStateResponse {
   neo_n3: BackendIndexerState | null;
   neo_x: BackendIndexerState | null;
 }
+
+// ---------------------------------------------------------------------------
+// GET /bridges/config — generated from the backend contract (backend #63, PR #64)
+// ---------------------------------------------------------------------------
+
+export type BackendBridgeConfig = HealthSchema<"BridgeConfig">;
+export type BackendConfigRead = HealthSchema<"ConfigRead">;
+export type BackendConfigAmount = HealthSchema<"Amount">;
+export type BackendExecutionWindow = HealthSchema<"ExecutionWindow">;
+export type BackendContractChainState = HealthSchema<"ContractChainState">;
+export type BackendTokenRegistry = HealthSchema<"TokenRegistry">;
+export type BackendTokenPair = HealthSchema<"TokenPair">;

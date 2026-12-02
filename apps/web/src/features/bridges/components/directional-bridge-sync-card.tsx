@@ -46,12 +46,14 @@ export function DirectionalBridgeSyncCard({ direction }: DirectionalBridgeSyncCa
         <BridgeSideStatePanel
           label={`Source — ${getChainLabel(direction.sourceChain)}`}
           chainId={direction.sourceChain}
+          side="source"
           state={direction.source}
         />
         <div className="border-border border-t" />
         <BridgeSideStatePanel
           label={`Destination — ${getChainLabel(direction.destinationChain)}`}
           chainId={direction.destinationChain}
+          side="destination"
           state={direction.destination}
         />
       </CardContent>

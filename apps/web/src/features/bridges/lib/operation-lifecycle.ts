@@ -1,3 +1,5 @@
+import { sameHex } from "./hex";
+
 import type { BackendBridgeOperation, BackendLifecycleEvidence } from "../types/backend-api";
 
 /**
@@ -15,6 +17,8 @@ export interface LifecycleLabel {
   tone: LifecycleTone;
   /** Supporting fact from evidence, e.g. how an asset operation completed. */
   note?: string;
+  /** Shorter wording for table rows; `label` stays the tooltip and the accessible name. */
+  compactLabel?: string;
 }
 
 /** True when the backend serves the lifecycle projection; otherwise use the legacy view. */
@@ -53,8 +57,22 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
   const settled = op.settlementStatus === "settled";
 
   if (op.bridge_type === "message") {
-    if (status === null) return { label: "Not applicable", tone: "secondary" };
-    if (status === "executed") {
+    // Backend #55 decides availability; never derived here from the clock or the deadline.
+    const availability = op.executionAvailability;
+    // The exact deadline is in the operation sidebar; rows carry only the state.
+    if (availability === "open") {
+      return {
+        label: "Not executed — execution window open",
+        compactLabel: "Window open",
+        tone: "info",
+      };
+    }
+    if (availability === "expired") return { label: "Expired — not executed", tone: "secondary" };
+    if (availability === "unknown") return { label: "Unknown", tone: "unknown" };
+    if (availability === "not_applicable" || status === null) {
+      return { label: "Not applicable", tone: "secondary" };
+    }
+    if (availability === "executed" || status === "executed") {
       const success = targetCallSucceeded(evidence?.execution);
       return {
         label: "Executed",
@@ -62,11 +80,8 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
         note: success === undefined ? undefined : TARGET_RESULT[`${success}`],
       };
     }
-    if (status === "not_executed") {
-      return settled
-        ? { label: "Awaiting execution", tone: "info" }
-        : { label: "Not executed", tone: "secondary" };
-    }
+    // Older backends: without expiry evidence the window may have closed, so never "awaiting".
+    if (status === "not_executed") return { label: "Not executed", tone: "secondary" };
     return { label: "Unknown", tone: "unknown" };
   }
 
@@ -97,8 +112,8 @@ export function describeOutcome(op: BackendBridgeOperation): LifecycleLabel {
 export function outcomeTransactionLabel(op: BackendBridgeOperation): string {
   if (op.bridge_type === "message") return "Execution transaction";
   const hash = op.execution_tx_hash;
-  if (hash && op.lifecycle?.claim?.tx_hash === hash) return "Claim transaction";
-  if (hash && op.lifecycle?.distribution?.tx_hash === hash) return "Distribution transaction";
+  if (sameHex(hash, op.lifecycle?.claim?.tx_hash)) return "Claim transaction";
+  if (sameHex(hash, op.lifecycle?.distribution?.tx_hash)) return "Distribution transaction";
   return "Outcome transaction";
 }
 

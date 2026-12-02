@@ -1,4 +1,5 @@
 import { formatBlockNumber, formatNonce, relativeTime, shortenHash } from "../lib/formatters";
+import { formatStateRoot } from "../lib/state-root";
 
 import type { BridgeSideState } from "../types/bridge";
 
@@ -8,6 +9,7 @@ interface ChainStateRowProps {
 }
 
 export function ChainStateRow({ label, state }: ChainStateRowProps) {
+  const root = formatStateRoot(state.root);
   return (
     <div className="space-y-1.5">
       <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{label}</p>
@@ -16,8 +18,8 @@ export function ChainStateRow({ label, state }: ChainStateRowProps) {
         <dd className="font-mono tabular-nums">{formatNonce(state.nonce)}</dd>
 
         <dt className="text-muted-foreground">Root</dt>
-        <dd className="font-mono tabular-nums" title={state.root}>
-          {shortenHash(state.root)}
+        <dd className="font-mono tabular-nums" title={root}>
+          {shortenHash(root)}
         </dd>
 
         {state.blockNumber !== undefined && (
