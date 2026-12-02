@@ -1,0 +1,319 @@
+import { screen, within } from "@testing-library/react";
+import { rest } from "msw";
+import nodeFetch, { Headers as NodeHeaders } from "node-fetch";
+import { URL as NodeURL } from "url";
+
+import { renderWithProviders, server } from "@/test";
+import {
+  recordedBridgeConfig,
+  recordedNdmemePairId,
+  syntheticIncompleteDiscoveryConfig,
+  syntheticMismatchConfig,
+  syntheticMissingMetadataConfig,
+  syntheticOneSidedConfig,
+  syntheticPartialFailureConfig,
+  syntheticPartialPairConfig,
+  syntheticStaleConfig,
+  syntheticStartupConfig,
+} from "@/test/fixtures/bridge-config";
+
+import { BridgeConfiguration } from "./bridge-configuration";
+
+import type { BackendBridgeConfig } from "../types/backend-api";
+import type { BridgeFamily, ChainId } from "../types/bridge";
+
+// MSW v1 intercepts Node's HTTP transport rather than the native fetch transport.
+const originalFetch = global.fetch;
+const originalHeaders = global.Headers;
+const originalURL = global.URL;
+const originalApiURL = process.env.NEXT_PUBLIC_API_URL;
+beforeAll(() => {
+  global.URL = NodeURL as unknown as typeof global.URL;
+  global.fetch = nodeFetch as unknown as typeof global.fetch;
+  global.Headers = NodeHeaders as unknown as typeof global.Headers;
+  process.env.NEXT_PUBLIC_API_URL = "http://localhost:3000/api";
+});
+afterAll(() => {
+  global.fetch = originalFetch;
+  global.Headers = originalHeaders;
+  global.URL = originalURL;
+  if (originalApiURL === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+  else process.env.NEXT_PUBLIC_API_URL = originalApiURL;
+});
+
+function render(
+  config: BackendBridgeConfig | number,
+  family: BridgeFamily,
+  { from = "neo_n3", pair }: { from?: ChainId; pair?: string } = {}
+) {
+  server.use(
+    rest.get("*/bridges/config", (_req, res, ctx) =>
+      typeof config === "number" ? res(ctx.status(config)) : res(ctx.json(config))
+    )
+  );
+  return renderWithProviders(
+    <BridgeConfiguration
+      family={family}
+      sourceChain={from}
+      destinationChain={from === "neo_n3" ? "neo_x" : "neo_n3"}
+      tokenPairId={pair}
+    />
+  );
+}
+
+const section = (name: string) =>
+  screen.getByRole("heading", { name, level: 2 }).closest("section")!;
+
+/** The chain panels of a section, in order. */
+function panels(name: string) {
+  return within(section(name))
+    .getAllByRole("heading", { level: 3 })
+    .map(
+      (heading) => (heading.closest("[data-slot=card]") ?? heading.parentElement!) as HTMLElement
+    );
+}
+
+function value(panel: HTMLElement, label: string) {
+  return within(panel).getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
+}
+
+async function loaded(text = "Configuration") {
+  await screen.findAllByText(/^Read |Stale|Unavailable|Pending|lists no pair|does not identify/);
+  return panels(text);
+}
+
+test("recorded native bridge: both chains' settings, fee assets and units", async () => {
+  render(recordedBridgeConfig, "native");
+  const [n3, x] = await loaded();
+  expect(within(n3!).getByRole("heading")).toHaveTextContent("Neo N3");
+  expect(within(x!).getByRole("heading")).toHaveTextContent("Neo X");
+
+  expect(value(n3!, "Deposit fee")).toHaveTextContent(
+    "0.01 GAS" + "Paid in Neo N3 token 0xd2a4cff31913016155e38e474a2c06d08be276cf"
+  );
+  expect(value(n3!, "Maximum deposit")).toHaveTextContent(/^10,000 GAS$/);
+  expect(value(x!, "Withdrawal fee")).toHaveTextContent("0.03 GAS" + "Paid in Neo X native coin");
+  expect(value(x!, "Maximum withdrawal")).toHaveTextContent(/^100,000 GAS$/);
+  expect(value(x!, "Decimal scaling exponent")).toHaveTextContent(
+    "101010 to the power of 10 (exponent 10, not a multiplier)" +
+      "An amount on Neo X is the shared bridged amount × 10^10. Withdrawals must be a multiple of 10^10 base units."
+  );
+  expect(value(n3!, "Withdrawals per batch (max)")).toHaveTextContent(/^100$/);
+
+  // Snapshot provenance: Neo X at a block, N3 at that height or later.
+  expect(n3).toHaveTextContent("at height #15,383,750 or later");
+  expect(x).toHaveTextContent("at block #8,476,172");
+  expect(screen.queryByText(/Stale|Pending|Unavailable/)).toBeNull();
+});
+
+test("recorded native bridge, N3 → Neo X: only this direction's contract nonces and roots", async () => {
+  render(recordedBridgeConfig, "native");
+  const [n3, x] = await loaded("Contract state");
+  expect(value(n3!, "Outgoing · Neo N3 → Neo X")).toHaveTextContent(/^Nonce 3,029Root 0x3f65e931/);
+  expect(value(x!, "Incoming · Neo N3 → Neo X")).toHaveTextContent(/^Nonce 3,029/);
+  expect(value(n3!, "Total deposited")).toHaveTextContent("144,693.11365594 GAS");
+  // The opposite direction (withdrawal nonce 2,267) is not shown, nor any unpaused flag.
+  expect(section("Contract state")).not.toHaveTextContent("2,267");
+  expect(value(n3!, "Pause flags")).toHaveTextContent(/^Paused: no$/);
+  expect(value(x!, "Pause flags")).toHaveTextContent(/^Paused: no$/);
+  expect(section("Contract state")).toHaveTextContent("not the indexed relay state above");
+});
+
+test("Neo X → N3 shows the Neo X panel first with the withdrawal state", async () => {
+  render(recordedBridgeConfig, "native", { from: "neo_x" });
+  const [x, n3] = await loaded("Contract state");
+  expect(within(x!).getByRole("heading")).toHaveTextContent("Neo X");
+  expect(value(x!, "Outgoing · Neo X → Neo N3")).toHaveTextContent(/^Nonce 2,267/);
+  expect(value(n3!, "Incoming · Neo X → Neo N3")).toHaveTextContent(/^Nonce 2,267/);
+  expect(section("Contract state")).not.toHaveTextContent("3,029");
+});
+
+test("recorded message bridge: limits, execution manager and the current execution window", async () => {
+  render(recordedBridgeConfig, "message");
+  const [n3, x] = await loaded();
+  expect(value(n3!, "Maximum message size")).toHaveTextContent(/^800 bytes$/);
+  expect(value(n3!, "Messages per batch (max)")).toHaveTextContent(/^10$/);
+  expect(value(n3!, "Execution window")).toHaveTextContent(
+    "14 days (1,209,600,000 ms)The current setting, which applies to messages stored after it was set. An existing message keeps its recorded execution deadline."
+  );
+  expect(value(x!, "Execution window")).toHaveTextContent(/^7 days \(604,800 s\)/);
+  expect(value(x!, "Sending fee")).toHaveTextContent("0.035 GAS" + "Paid in Neo X native coin");
+  expect(
+    within(value(n3!, "Execution manager")).getByText(
+      recordedBridgeConfig.message!.neo_n3!.config!.execution_manager!
+    )
+  ).toBeInTheDocument();
+
+  const [n3State, xState] = panels("Contract state");
+  expect(value(n3State!, "Outgoing · Neo N3 → Neo X")).toHaveTextContent(/^Nonce 12/);
+  expect(value(xState!, "Incoming · Neo N3 → Neo X")).toHaveTextContent(/^Nonce 12/);
+  expect(section("Contract state")).not.toHaveTextContent("Nonce 15");
+});
+
+test("recorded token bridge: the exact pair's settings, with fees in GAS, not the token", async () => {
+  render(recordedBridgeConfig, "token", { pair: recordedNdmemePairId });
+  const [n3, x] = await loaded();
+  expect(value(n3!, "Token")).toHaveTextContent(
+    "0x57d1761945697a2257be76b756dcc9c19b512ff1" + "Explorer NDMEME · 8 decimals"
+  );
+  expect(value(x!, "Token")).toHaveTextContent("NDMEME · 18 decimals");
+  expect(value(n3!, "Minimum deposit")).toHaveTextContent(/^10,000 NDMEME$/);
+  expect(value(n3!, "Deposit fee")).toHaveTextContent("0.01 GAS");
+  expect(value(x!, "Withdrawal fee")).toHaveTextContent("0.03 GAS" + "Paid in Neo X native coin");
+  expect(value(n3!, "Token registry")).toHaveTextContent(
+    "Discovery complete: 2 registered tokens."
+  );
+  expect(value(x!, "Counterpart named")).toHaveTextContent(
+    "0x57d1761945697a2257be76b756dcc9c19b512ff1"
+  );
+  // A consistent pair needs no banner; the NEO pair (nonce 225) is not mixed in.
+  expect(screen.queryByText(/Mismatch|One-sided|Consistency unknown/)).toBeNull();
+  expect(section("Contract state")).not.toHaveTextContent("225");
+  const [n3State] = panels("Contract state");
+  expect(value(n3State!, "Outgoing · Neo N3 → Neo X")).toHaveTextContent(/^Nonce 27/);
+});
+
+test.each([
+  ["no exact pair on the page", undefined, "this page does not identify a single pair"],
+  [
+    "a pair the configuration does not list",
+    "aaaa:bbbb",
+    "lists no pair with exactly these tokens",
+  ],
+])("token bridge with %s shows no guessed configuration", async (_name, pair, text) => {
+  render(recordedBridgeConfig, "token", { pair });
+  expect(await screen.findAllByText(new RegExp(text))).toHaveLength(2);
+  expect(screen.queryByText(/NDMEME|GAS/)).toBeNull();
+});
+
+test("synthetic startup: every panel is pending, with no values", async () => {
+  render(syntheticStartupConfig, "native");
+  await screen.findAllByText("Pending");
+  expect(screen.getAllByText("Pending")).toHaveLength(4);
+  expect(screen.getAllByText("Waiting for the indexer's first contract read.")).toHaveLength(4);
+  expect(screen.queryByText("Deposit fee")).toBeNull();
+  expect(screen.queryByText(/Outgoing/)).toBeNull();
+  // The contract identity stays known.
+  expect(screen.getAllByText("Bridge contract")).toHaveLength(2);
+});
+
+test("synthetic partial failure: an unavailable N3 read hides only N3 values", async () => {
+  render(syntheticPartialFailureConfig, "native");
+  const [n3, x] = await loaded();
+  expect(n3).toHaveTextContent("UnavailableNever read successfully (RPC error).");
+  expect(within(n3!).queryByText("Deposit fee")).toBeNull();
+  expect(value(x!, "Withdrawal fee")).toHaveTextContent("0.03 GAS");
+});
+
+test("synthetic stale read: last good values stay visible with their time and a warning", async () => {
+  render(syntheticStaleConfig, "native");
+  const [n3, x] = await loaded();
+  expect(within(n3!).getByText("Stale")).toBeInTheDocument();
+  expect(n3).toHaveTextContent(
+    "The latest read failed (N3 height unavailable). Showing values read"
+  );
+  expect(n3).toHaveTextContent("at height #15,383,750 or later; they may have changed since.");
+  expect(within(n3!).getByRole("time")).toHaveAttribute("dateTime", "2026-12-02T10:01:00Z");
+  expect(value(n3!, "Deposit fee")).toHaveTextContent("0.01 GAS");
+  expect(within(x!).queryByText("Stale")).toBeNull();
+});
+
+test("synthetic incomplete discovery: unknown, never one-sided or a mismatch", async () => {
+  render(syntheticIncompleteDiscoveryConfig, "token", { pair: recordedNdmemePairId });
+  const [, x] = await loaded();
+  expect(value(x!, "Token registry")).toHaveTextContent(
+    "IncompleteDiscovery did not reach the end of the registry (more tokens than the indexer enumerates). The last complete list has 2 tokens; the registry may hold more.Registry read: stale."
+  );
+  expect(x).toHaveTextContent("The indexer reports no Neo X side for this pair");
+  expect(screen.getByText("Consistency unknown").parentElement).toHaveTextContent(
+    "This is not evidence of a mismatch.Backend reason: neo_x_registry_not_fresh_complete"
+  );
+  expect(screen.queryByText(/^(Mismatch|One-sided)$/)).toBeNull();
+});
+
+test("synthetic mismatch: shows each contract's counterpart", async () => {
+  render(syntheticMismatchConfig, "token", { pair: recordedNdmemePairId });
+  const [n3, x] = await loaded();
+  expect(screen.getByText("Mismatch").parentElement).toHaveTextContent(
+    "neo_x_names_other_n3_token"
+  );
+  expect(value(x!, "Counterpart named")).toHaveTextContent("0x" + "11".repeat(20));
+  expect(value(n3!, "Counterpart named")).toHaveTextContent(
+    "0xE816deE05cf6D0F2a57EB4C489241D8326B5d106"
+  );
+});
+
+test("synthetic one-sided pair: the missing side says so", async () => {
+  render(syntheticOneSidedConfig, "token", { pair: recordedNdmemePairId });
+  const [n3, x] = await loaded();
+  expect(screen.getByText("One-sided").parentElement).toHaveTextContent("not_registered_on_neo_x");
+  expect(x).toHaveTextContent("The indexer reports no Neo X side for this pair");
+  expect(within(x!).queryByText("Withdrawal fee")).toBeNull();
+  expect(value(n3!, "Minimum deposit")).toHaveTextContent("10,000 NDMEME");
+});
+
+test("synthetic partial pair: matched on its known token only, without guessing the other", async () => {
+  render(syntheticPartialPairConfig, "token", { pair: recordedNdmemePairId });
+  const [n3, x] = await loaded();
+  expect(
+    screen.getByText(
+      /has not read this pair's Neo X side yet, so the Neo N3 token it names is unknown/
+    )
+  ).toBeInTheDocument();
+  expect(value(n3!, "Token")).toHaveTextContent(/^Unavailable$/);
+  expect(x).toHaveTextContent("Never read successfully (RPC error).");
+  expect(screen.getByText("Consistency unknown")).toBeInTheDocument();
+});
+
+test("synthetic missing metadata: amounts stay raw and say why; fees keep their own asset", async () => {
+  render(syntheticMissingMetadataConfig, "token", { pair: recordedNdmemePairId });
+  const [n3] = await loaded();
+  expect(value(n3!, "Token")).toHaveTextContent("Symbol unknown · decimals unknown");
+  expect(value(n3!, "Minimum deposit")).toHaveTextContent(
+    "1000000000000 raw units of token 0x57d1761945697a2257be76b756dcc9c19b512ff1" +
+      "Decimals unknown, so the stored integer is shown as is."
+  );
+  expect(value(n3!, "Deposit fee")).toHaveTextContent(/^0\.01 GAS/);
+});
+
+test("a contract-reported pause shows as a flag", async () => {
+  const config = JSON.parse(JSON.stringify(recordedBridgeConfig)) as BackendBridgeConfig;
+  config.message!.neo_x!.contract_state!.sending_paused = true;
+  render(config, "message", { from: "neo_x" });
+  const [x] = await loaded("Contract state");
+  expect(value(x!, "Pause flags")).toHaveTextContent(
+    /^Paused: noSending paused: yesExecuting paused: no$/
+  );
+  const [, n3] = panels("Contract state");
+  expect(value(n3!, "Pause flags")).toHaveTextContent("This contract reports no pause flag.");
+});
+
+test.each([
+  [404, "This indexer does not provide bridge configuration."],
+  [503, "Bridge configuration is not available from the indexer right now."],
+  [500, "Could not load bridge configuration."],
+])("a %i response changes only these sections", async (status, text) => {
+  render(status, "native");
+  // The API client retries 503 with backoff before giving up.
+  expect(await screen.findAllByText(new RegExp(text), {}, { timeout: 10000 })).toHaveLength(2);
+  expect(screen.getByRole("heading", { name: "Configuration" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Contract state" })).toBeInTheDocument();
+});
+
+test("a failed later refresh keeps the last response and says so", async () => {
+  const { queryClient } = render(recordedBridgeConfig, "native");
+  await loaded();
+  expect(screen.queryByText("Not refreshed")).toBeNull();
+  server.use(rest.get("*/bridges/config", (_req, res, ctx) => res(ctx.status(500))));
+  await queryClient.refetchQueries({ queryKey: ["bridge-config"] });
+  expect(await screen.findByText("Not refreshed")).toBeInTheDocument();
+  expect(value(panels("Configuration")[0]!, "Deposit fee")).toHaveTextContent("0.01 GAS");
+});
+
+test("a failure notice is announced once, from the first section", async () => {
+  render(500, "native");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load bridge configuration."
+  );
+  expect(screen.getAllByText(/Could not load bridge configuration/)).toHaveLength(2);
+});

@@ -53,7 +53,7 @@ interface BridgeOperationDetailProps {
   returnFocus: () => void;
 }
 
-function Field({ label, children }: { label: string; children?: React.ReactNode }) {
+export function Field({ label, children }: { label: string; children?: React.ReactNode }) {
   return (
     <div className="min-w-0 space-y-1">
       <dt className="text-muted-foreground text-xs font-medium uppercase">{label}</dt>
@@ -89,7 +89,7 @@ function explorerUrl(
 }
 
 /** Hashes, contracts and hex accounts show one 0x prefix; Base58 accounts stay as reported. */
-function ExplorerValue({
+export function ExplorerValue({
   value: reported,
   label,
   chain,
