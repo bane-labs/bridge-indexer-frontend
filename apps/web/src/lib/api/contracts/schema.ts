@@ -653,8 +653,20 @@ export interface components {
     "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageN3State": {
       /** @description Incoming: messages relayed from Neo X. */
       evm_to_neo_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      /**
+       * @description executingIsPaused(): messages arrived on N3 cannot be executed. Not a
+       *     relay pause: arrival (storeMessages) is governed by paused.
+       */
+      executing_paused?: boolean;
       /** @description Outgoing: messages sent from N3. */
       neo_to_evm_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      /**
+       * @description isPaused(): no message can be sent, stored (arrive from Neo X) or
+       *     executed on N3.
+       */
+      paused?: boolean;
+      /** @description sendingIsPaused(): no message can be sent from N3. */
+      sending_paused?: boolean;
     };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXSection": {
       config?:
@@ -669,10 +681,20 @@ export interface components {
     "github_com_bane-labs_bridge-indexer-backend_internal_types.MessageNeoXState": {
       /** @description Outgoing: messages sent from Neo X. */
       evm_to_neo_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      /**
+       * @description The executingPaused field: messages arrived on Neo X cannot be
+       *     executed. Not a relay pause.
+       */
       executing_paused?: boolean;
       /** @description Incoming: messages relayed from N3. */
       neo_to_evm_state?: components["schemas"]["github_com_bane-labs_bridge-indexer-backend_internal_types.ContractChainState"];
+      /**
+       * @description The paused field (messageBridgePaused()): no message can be sent or
+       *     stored (arrive from N3) on Neo X. Execution is governed by
+       *     executing_paused alone.
+       */
       paused?: boolean;
+      /** @description The sendingPaused field: no message can be sent from Neo X. */
       sending_paused?: boolean;
     };
     "github_com_bane-labs_bridge-indexer-backend_internal_types.NativeBridgeConfigs": {

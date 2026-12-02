@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Badge, Card, CardContent } from "@atlas/ui";
 
+import { compareDirectionalSides } from "../lib/bridge-comparison";
 import { buildBridgeContext } from "../lib/bridge-slugs";
 import { getTokenPairId } from "../lib/bridge-token-matching";
 import {
@@ -12,14 +13,15 @@ import {
   relativeTime,
   shortenHash,
 } from "../lib/formatters";
-import { formatStateRoot, isStateRoot, stateRootsEqual } from "../lib/state-root";
+import { formatStateRoot } from "../lib/state-root";
 
 import { BridgeConfiguration } from "./bridge-configuration";
 import { BridgeHistorySection } from "./bridge-history-section";
 import { BridgeTokenPairIdentity } from "./bridge-token-pair-identity";
 import { CopyButton } from "./copy-button";
-import { IndexerStatusBadge, SyncStatusBadge } from "./sync-status-badge";
+import { SyncStatusBadge } from "./sync-status-badge";
 
+import type { NonceComparison, RootComparison } from "../lib/bridge-comparison";
 import type { BackendIndexerState, BackendIndexerStateResponse } from "../types/backend-api";
 import type { ChainId, DirectionalBridgeStatus } from "../types/bridge";
 import type { BridgeHistoryPageData } from "../types/bridge-history";
@@ -38,7 +40,7 @@ interface BridgeDetailViewProps {
 
 /**
  * Detail view for one direction of a bridge.
- * Composes: header → observed state for that direction → configuration and contract state →
+ * Composes: header → observed state for that direction → contract state → configuration →
  * history table.
  */
 export function BridgeDetailView({
@@ -165,8 +167,9 @@ export function BridgeDetailView({
           Observed bridge state
         </h2>
         <p className="text-muted-foreground text-sm">
-          Block times are the on-chain times of the latest indexed events. Old activity alone does
-          not mean indexing is stale.
+          Indexed from bridge events, separately from the contract reads below. Block times are the
+          on-chain times of the latest indexed events. Old activity alone does not mean indexing is
+          stale.
         </p>
         {stateContent}
       </section>
@@ -197,14 +200,13 @@ function DirectionSyncCard({
   const directionLabel = getDirectionLabel(status.sourceChain, status.destinationChain);
   const srcLabel = getChainLabel(status.sourceChain);
   const dstLabel = getChainLabel(status.destinationChain);
-  const lag =
-    status.deltaNonce ??
-    (status.source.nonce !== undefined && status.destination.nonce !== undefined
-      ? status.source.nonce - status.destination.nonce
-      : undefined);
   const sourceRoot = formatStateRoot(status.source.root);
   const destinationRoot = formatStateRoot(status.destination.root);
-  const rootMatch = stateRootsEqual(sourceRoot, destinationRoot);
+  const comparison = compareDirectionalSides(
+    status.source,
+    status.destination,
+    status.operationStatus === "synced"
+  );
 
   return (
     <Card className="gap-0">
@@ -212,10 +214,8 @@ function DirectionSyncCard({
         {/* Direction heading + status */}
         <div className="flex items-center justify-between gap-2">
           <span className="text-foreground text-sm font-semibold">{directionLabel}</span>
-          <div className="flex gap-2">
-            <SyncStatusBadge status={status.operationStatus} />
-            <IndexerStatusBadge status={status.indexerStatus} />
-          </div>
+          {/* The backend's verdict; indexer liveness has its own display below. */}
+          <SyncStatusBadge status={status.operationStatus} />
         </div>
 
         <p className="text-muted-foreground text-xs leading-relaxed">
@@ -244,11 +244,7 @@ function DirectionSyncCard({
               <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
                 Nonce
               </span>
-              {lag === undefined ? (
-                "Unavailable"
-              ) : (
-                <NonceLag lag={lag} syncStatus={status.operationStatus} />
-              )}
+              <NonceBadge comparison={comparison.nonce} />
             </div>
             <div className="text-right">
               <div className="font-mono text-lg font-semibold tabular-nums">
@@ -268,11 +264,7 @@ function DirectionSyncCard({
               <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
                 State Root
               </span>
-              {!isStateRoot(sourceRoot) || !isStateRoot(destinationRoot) ? (
-                "Unavailable"
-              ) : (
-                <RootMatchBadge match={rootMatch} />
-              )}
+              <RootBadge comparison={comparison.root} />
             </div>
             <div
               className="text-foreground/80 text-right font-mono text-sm tabular-nums"
@@ -327,7 +319,13 @@ function LatestEvent({
       <div title={side.updatedAt}>
         Block time {side.updatedAt ? relativeTime(side.updatedAt) : "Unavailable"}
       </div>
-      {side.synthetic && <p>Synthetic destination observation</p>}
+      {side.synthetic && (
+        <p>
+          {alignRight
+            ? "Synthetic destination observation (no arrival observed)"
+            : "Synthetic source observation (no source request observed)"}
+        </p>
+      )}
     </div>
   );
 }
@@ -344,38 +342,40 @@ function RootText({ root, wide }: { root?: string; wide?: boolean }) {
   );
 }
 
-function NonceLag({ lag, syncStatus }: { lag: number; syncStatus: string }) {
-  const absLag = Math.abs(lag);
-  if (absLag === 0) {
-    return (
-      <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold">
-        0 nonce difference
-      </span>
-    );
+const PILL = "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold";
+const NEUTRAL = "bg-muted text-muted-foreground";
+const GOOD = "bg-emerald-500/10 text-emerald-500";
+const WARN = "bg-amber-500/10 text-amber-500";
+const BAD = "bg-red-500/10 text-red-400";
+
+/** Zero is green only with the backend's synced verdict; the sign keeps its direction. */
+function NonceBadge({ comparison }: { comparison: NonceComparison }) {
+  switch (comparison.kind) {
+    case "unavailable":
+      return <span>Unavailable</span>;
+    case "equal":
+      return (
+        <span className={`${PILL} ${comparison.synced ? GOOD : NEUTRAL}`}>0 nonce difference</span>
+      );
+    case "destination_behind":
+      return <span className={`${PILL} ${WARN}`}>Destination behind by {comparison.by}</span>;
+    case "destination_ahead":
+      return <span className={`${PILL} ${BAD}`}>Destination ahead by {comparison.by}</span>;
   }
-  const color =
-    lag < 0 || syncStatus === "delayed" || syncStatus === "root_mismatch"
-      ? "bg-red-500/10 text-red-400"
-      : "bg-amber-500/10 text-amber-400";
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${color}`}
-    >
-      Destination {lag < 0 ? "ahead" : "behind"} by {absLag}
-    </span>
-  );
 }
 
-function RootMatchBadge({ match }: { match: boolean }) {
-  return match ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
-      ✓ Roots match
-    </span>
-  ) : (
-    <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-400">
-      ✕ Roots differ
-    </span>
-  );
+/** Roots are compared only at equal nonces; different checkpoints are not a mismatch. */
+function RootBadge({ comparison }: { comparison: RootComparison }) {
+  switch (comparison) {
+    case "unavailable":
+      return <span>Unavailable</span>;
+    case "different_checkpoints":
+      return <span className={`${PILL} ${NEUTRAL}`}>Different checkpoints</span>;
+    case "match":
+      return <span className={`${PILL} ${GOOD}`}>✓ Roots match</span>;
+    case "mismatch":
+      return <span className={`${PILL} ${BAD}`}>✕ Roots differ</span>;
+  }
 }
 
 // ─── Chain indexer liveness strip ─────────────────────────

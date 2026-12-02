@@ -19,10 +19,11 @@ import type { BridgeSideState, ChainId } from "../types/bridge";
 interface BridgeSideStatePanelProps {
   label: string;
   chainId: ChainId;
+  side: "source" | "destination";
   state: BridgeSideState;
 }
 
-export function BridgeSideStatePanel({ label, state }: BridgeSideStatePanelProps) {
+export function BridgeSideStatePanel({ label, side, state }: BridgeSideStatePanelProps) {
   const root = formatStateRoot(state.root);
   const [copied, setCopied] = useState(false);
 
@@ -68,7 +69,11 @@ export function BridgeSideStatePanel({ label, state }: BridgeSideStatePanelProps
         {state.synthetic && (
           <>
             <dt className="text-muted-foreground">Observation</dt>
-            <dd>No destination execution required</dd>
+            <dd>
+              {side === "source"
+                ? "No source request observed"
+                : "No destination execution required"}
+            </dd>
           </>
         )}
         <dt className="text-muted-foreground">Observed</dt>

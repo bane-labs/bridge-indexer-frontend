@@ -113,24 +113,28 @@ export function BridgeConfiguration(props: BridgeConfigurationProps) {
   // React Query keeps the last response when a later refresh fails.
   const refreshFailed = query.isError && Boolean(query.data);
 
+  // Contract state first: it continues the observed state above. Both come from the same reads.
   return (
     <>
-      <section aria-labelledby="bridge-config-heading" className="mb-8 space-y-4">
-        <h2 id="bridge-config-heading" className="text-lg font-semibold">
-          Configuration
+      <section aria-labelledby="contract-state-heading" className="mb-8 space-y-4">
+        <h2 id="contract-state-heading" className="text-lg font-semibold">
+          Contract state
         </h2>
         <p className="text-muted-foreground text-sm">
-          Contract settings as the indexer reads them{interval && ` every ${interval}`}. Neo X
-          values are read at one block; Neo N3 values at the stated height or later. The two chains
-          are not read at the same moment.
+          Each chain&apos;s pause flags, and the nonces and roots for{" "}
+          {getDirectionLabel(props.sourceChain, props.destinationChain)}, as the bridge contracts
+          report them, read by the indexer{interval && ` every ${interval}`}. These are contract
+          reads, not the indexed observations above. Neo X values are read at one block; Neo N3
+          values at the stated height or later. The two chains are not read at the same moment, so a
+          difference between them can be a relay in flight rather than a sync failure.
         </p>
         {refreshFailed && (
           <p role="status" className="text-sm">
             <Badge variant="warning" className="mr-2">
               Not refreshed
             </Badge>
-            Could not reach the indexer for newer configuration; both sections show its last
-            response.
+            Could not reach the indexer for newer contract reads; this section and Configuration
+            show its last response.
           </p>
         )}
         {view.notice ? (
@@ -138,27 +142,24 @@ export function BridgeConfiguration(props: BridgeConfigurationProps) {
             {view.notice}
           </div>
         ) : (
-          <>
-            {view.banner}
-            <Panels panels={panels} section="config" />
-          </>
+          <Panels panels={panels} section="state" />
         )}
       </section>
 
-      <section aria-labelledby="contract-state-heading" className="mb-8 space-y-4">
-        <h2 id="contract-state-heading" className="text-lg font-semibold">
-          Contract state
+      <section aria-labelledby="bridge-config-heading" className="mb-8 space-y-4">
+        <h2 id="bridge-config-heading" className="text-lg font-semibold">
+          Configuration
         </h2>
         <p className="text-muted-foreground text-sm">
-          Nonces and roots for {getDirectionLabel(props.sourceChain, props.destinationChain)} as the
-          bridge contracts report them, not the indexed relay state above. Each chain is read
-          separately, so a difference between them can be a relay in flight rather than a sync
-          failure.
+          Contract settings of both chains, from the same reads as Contract state.
         </p>
         {view.notice ? (
           <div className="text-sm">{view.notice}</div>
         ) : (
-          <Panels panels={panels} section="state" />
+          <>
+            {view.banner}
+            <Panels panels={panels} section="config" />
+          </>
         )}
       </section>
     </>
@@ -358,31 +359,59 @@ function StateValue({ chain, state }: { chain: ChainId; state?: BackendContractC
   );
 }
 
-/** The contract's own pause getters; the health summary remains the pause assessment. */
-function PauseFlags({ flags }: { flags: [string, boolean | undefined][] }) {
+type PauseFlag = [name: string, paused: boolean | undefined, blocks?: string];
+
+/**
+ * The contract's own pause getters; the health summary remains the pause assessment.
+ * A value the response does not carry (an older backend) is unavailable, never "not paused".
+ */
+function PauseFlags({ flags }: { flags: PauseFlag[] }) {
   return (
     <Field label="Pause flags">
-      {flags.length === 0 ? (
-        <span className="text-muted-foreground">This contract reports no pause flag.</span>
-      ) : (
-        <span className="flex flex-wrap gap-1">
-          {flags.map(([name, on]) => {
-            let variant: "warning" | "success" | "secondary" = "secondary";
-            let value = "unknown";
-            if (on !== undefined) {
-              variant = on ? "warning" : "success";
-              value = on ? "yes" : "no";
-            }
-            return (
-              <Badge key={name} variant={variant}>
-                {name}: {value}
-              </Badge>
-            );
-          })}
-        </span>
-      )}
+      <ul className="space-y-1.5">
+        {flags.map(([name, paused, blocks]) => {
+          let variant: "warning" | "success" | "secondary" = "secondary";
+          let value = "Unavailable";
+          if (paused !== undefined) {
+            variant = paused ? "warning" : "success";
+            value = paused ? "Paused" : "Not paused";
+          }
+          return (
+            <li key={name}>
+              <span className="flex flex-wrap items-center gap-2">
+                <span>{name}</span>
+                <Badge variant={variant}>{value}</Badge>
+              </span>
+              {blocks && <span className="text-muted-foreground block text-xs">{blocks}</span>}
+            </li>
+          );
+        })}
+      </ul>
     </Field>
   );
+}
+
+/** Message bridge flags, with what each blocks on that chain (MessageBridge 1.0.0). */
+function messagePauseFlags(
+  chain: ChainId,
+  state: { paused?: boolean; sending_paused?: boolean; executing_paused?: boolean } | undefined
+): PauseFlag[] {
+  const label = getChainLabel(chain);
+  return [
+    [
+      "Bridge-wide pause",
+      state?.paused,
+      chain === "neo_n3"
+        ? "Blocks sending from Neo N3, storing messages arriving on it, and executing them."
+        : "Blocks sending from Neo X and storing messages arriving on it. Execution has its own pause.",
+    ],
+    ["Sending pause", state?.sending_paused, `Blocks sending messages from ${label}.`],
+    [
+      "Executing pause",
+      state?.executing_paused,
+      `Blocks executing messages that have arrived on ${label}. It does not stop relaying or storing them.`,
+    ],
+  ];
 }
 
 /** Outgoing on the source chain, incoming on the destination: the page's direction only. */
@@ -557,7 +586,6 @@ function buildView(config: BackendBridgeConfig, props: BridgeConfigurationProps)
       panels: (["neo_n3", "neo_x"] as const).map((chain) => {
         const side = chain === "neo_n3" ? n3 : x;
         const label = getChainLabel(chain);
-        const xState = chain === "neo_x" ? x?.contract_state : undefined;
         return {
           chain,
           read: side?.read,
@@ -597,17 +625,7 @@ function buildView(config: BackendBridgeConfig, props: BridgeConfigurationProps)
           ),
           state: (
             <>
-              <PauseFlags
-                flags={
-                  chain === "neo_x"
-                    ? [
-                        ["Paused", xState?.paused],
-                        ["Sending paused", xState?.sending_paused],
-                        ["Executing paused", xState?.executing_paused],
-                      ]
-                    : []
-                }
-              />
+              <PauseFlags flags={messagePauseFlags(chain, side?.contract_state ?? undefined)} />
               <DirectionState chain={chain} {...dir} state={side?.contract_state?.[key]} />
             </>
           ),
