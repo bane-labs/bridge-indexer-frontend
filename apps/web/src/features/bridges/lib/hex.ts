@@ -17,8 +17,9 @@ export function sameHex(first: string | null | undefined, second: string | null 
 }
 
 /**
- * Display form of a transaction hash or contract on either chain: prefixed hex, or malformed
- * text as reported. Empty values and a bare prefix are missing. Not for account addresses.
+ * Display form of a hash, contract or hex account on either chain: prefixed hex, or other text
+ * (an N3 Base58 address, malformed values) as reported. Empty values and a bare prefix are missing.
+ * Not for payloads such as message bytes, encoded results or base64 data.
  */
 export function formatHex(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
