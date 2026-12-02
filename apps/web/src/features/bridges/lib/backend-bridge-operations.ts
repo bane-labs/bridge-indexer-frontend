@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api/errors";
 
 import type {
+  BackendBridgeConfig,
   BackendBridgeOperation,
   BackendBridgeType,
   BackendDirectionalInstanceSync,
@@ -115,6 +116,21 @@ export async function fetchMessageOperationViaClient(
         (op) => op.bridge_type === "message" && op.direction === direction && op.nonce === nonce
       ) ?? null
     );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/**
+ * Bridge configuration and contract-read state (backend #63, PR #64), from the indexer's snapshot.
+ * Null when this indexer does not serve the endpoint (404).
+ */
+export async function fetchBridgeConfigViaClient(
+  api: BridgeOperationsApiClient
+): Promise<BackendBridgeConfig | null> {
+  try {
+    return await api.get<BackendBridgeConfig>("/bridges/config", { skipAuth: true });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
