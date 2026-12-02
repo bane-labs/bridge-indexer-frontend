@@ -6,6 +6,7 @@ import { URL as NodeURL } from "url";
 import { renderWithProviders, server } from "@/test";
 import {
   recordedBridgeConfig,
+  recordedN3MessageFlagsConfig,
   recordedNdmemePairId,
   syntheticIncompleteDiscoveryConfig,
   syntheticMismatchConfig,
@@ -333,6 +334,72 @@ test("Neo X message flags: paused, not paused, and what each blocks", async () =
   );
   expect(within(flag(x!, "Executing pause")).getByText("Paused")).toHaveClass("bg-warning/10");
 });
+
+test.each([
+  ["neo_n3", 0],
+  ["neo_x", 1],
+] as const)(
+  "N3 message flags from backend e0a5878 read Not paused (%s → page)",
+  async (from, index) => {
+    render(recordedN3MessageFlagsConfig, "message", { from });
+    const n3 = (await loaded("Contract state"))[index]!;
+    expect(within(n3).getByRole("heading")).toHaveTextContent("Neo N3");
+    for (const name of ["Bridge-wide pause", "Sending pause", "Executing pause"]) {
+      expect(within(flag(n3, name)).getByText("Not paused")).toBeInTheDocument();
+    }
+  }
+);
+
+test.each([
+  ["paused", { paused: true }, "Bridge-wide pause"],
+  ["sending_paused", { sending_paused: true }, "Sending pause"],
+  ["executing_paused", { executing_paused: true }, "Executing pause"],
+])("N3 %s alone shows only that flag paused", async (_name, change, paused) => {
+  const config = JSON.parse(JSON.stringify(recordedN3MessageFlagsConfig)) as BackendBridgeConfig;
+  Object.assign(config.message!.neo_n3!.contract_state!, change);
+  render(config, "message");
+  const [n3] = await loaded("Contract state");
+  for (const name of ["Bridge-wide pause", "Sending pause", "Executing pause"]) {
+    expect(
+      within(flag(n3!, name)).getByText(name === paused ? "Paused" : "Not paused")
+    ).toBeInTheDocument();
+  }
+  expect(flag(n3!, "Executing pause")).toHaveTextContent(
+    "It does not stop relaying or storing them."
+  );
+});
+
+test("stale N3 flags stay visible as last good values, with the stale warning", async () => {
+  const config = JSON.parse(JSON.stringify(recordedN3MessageFlagsConfig)) as BackendBridgeConfig;
+  config.message!.neo_n3!.contract_state!.sending_paused = true;
+  config.message!.neo_n3!.read = {
+    ...config.message!.neo_n3!.read,
+    status: "stale",
+    error: "rpc_error",
+  };
+  render(config, "message");
+  const [n3] = await loaded("Contract state");
+  expect(within(n3!).getByText("Stale")).toBeInTheDocument();
+  expect(within(flag(n3!, "Sending pause")).getByText("Paused")).toBeInTheDocument();
+});
+
+test.each(["unavailable", "pending"] as const)(
+  "an %s N3 message read shows no flags at all",
+  async (status) => {
+    const config = JSON.parse(JSON.stringify(recordedN3MessageFlagsConfig)) as BackendBridgeConfig;
+    config.message!.neo_n3 = {
+      ...config.message!.neo_n3,
+      read: { status, last_attempt_at: null, last_success_at: null, as_of: null },
+      config: null,
+      contract_state: null,
+    };
+    render(config, "message");
+    const [n3, x] = await loaded("Contract state");
+    expect(within(n3!).queryByText("Pause flags")).toBeNull();
+    expect(within(n3!).queryByText(/Not paused/)).toBeNull();
+    expect(within(flag(x!, "Bridge-wide pause")).getByText("Not paused")).toBeInTheDocument();
+  }
+);
 
 test("an older response without N3 message flags shows them unavailable, not unpaused", async () => {
   render(recordedBridgeConfig, "message");

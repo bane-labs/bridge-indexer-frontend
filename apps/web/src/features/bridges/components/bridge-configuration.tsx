@@ -586,7 +586,6 @@ function buildView(config: BackendBridgeConfig, props: BridgeConfigurationProps)
       panels: (["neo_n3", "neo_x"] as const).map((chain) => {
         const side = chain === "neo_n3" ? n3 : x;
         const label = getChainLabel(chain);
-        const xState = chain === "neo_x" ? x?.contract_state : undefined;
         return {
           chain,
           read: side?.read,
@@ -626,8 +625,7 @@ function buildView(config: BackendBridgeConfig, props: BridgeConfigurationProps)
           ),
           state: (
             <>
-              {/* N3 flags are not in this contract yet, so they read as unavailable. */}
-              <PauseFlags flags={messagePauseFlags(chain, xState ?? undefined)} />
+              <PauseFlags flags={messagePauseFlags(chain, side?.contract_state ?? undefined)} />
               <DirectionState chain={chain} {...dir} state={side?.contract_state?.[key]} />
             </>
           ),

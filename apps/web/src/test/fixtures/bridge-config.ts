@@ -190,3 +190,15 @@ export const syntheticMissingMetadataConfig = variant((config) => {
     };
   }
 });
+
+/**
+ * The recorded response with the N3 message pause flags that backend e0a5878 adds, all false as
+ * in its own mainnet response (`docs/fixtures/bridge-config-mainnet-response.json` at e0a5878).
+ */
+export const recordedN3MessageFlagsConfig = variant((config) => {
+  Object.assign(config.message.neo_n3!.contract_state!, {
+    paused: false,
+    sending_paused: false,
+    executing_paused: false,
+  });
+});
