@@ -29,13 +29,13 @@ This generates TypeScript types from the OpenAPI spec:
 
 ## Bridge indexer API
 
-`/operations`, `/operations/{nonce}` and `/health`, with the schemas they reference, are copied
-unchanged from the bridge indexer backend's Swagger 2.0 contract (`docs/swagger/swagger.json` at
-backend commit `f87a281`, PR #58 for issue #57 on branch `feat/result-message-links`, on top of
-backend `main` `024bcd6`) after a mechanical conversion with `swagger2openapi@7.0.8`. `/health`
-replaces the template health check: the indexer serves that path. To update them, convert the
-backend's current `swagger.json` the same way, replace those paths and their referenced schemas
-here, and run `pnpm api:gen`. Do not edit them by hand.
+`/operations`, `/operations/{nonce}`, `/health` and `/bridges/config`, with the schemas they
+reference, are copied unchanged from the bridge indexer backend's Swagger 2.0 contract
+(`docs/swagger/swagger.json` at backend `main` `4c98ac2`, the merge of PR #64 for issue #63) after a
+mechanical conversion with `swagger2openapi@7.0.8`. `/health` replaces the template health check:
+the indexer serves that path. To update them, convert the backend's current `swagger.json` the same
+way, replace those paths and their referenced schemas here, and run `pnpm api:gen`. Do not edit them
+by hand.
 
 ## Example API Spec
 
