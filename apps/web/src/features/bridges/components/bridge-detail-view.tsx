@@ -279,12 +279,8 @@ function DirectionSyncCard({
         </div>
 
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-          <LatestEvent label={`Latest source request · ${srcLabel}`} side={status.source} />
-          <LatestEvent
-            label={`Latest destination relay · ${dstLabel}`}
-            side={status.destination}
-            alignRight
-          />
+          <LatestEvent end="source" chainLabel={srcLabel} side={status.source} />
+          <LatestEvent end="destination" chainLabel={dstLabel} side={status.destination} />
         </div>
 
         {/* Chain indexer liveness */}
@@ -300,32 +296,68 @@ function DirectionSyncCard({
   );
 }
 
-/** The latest indexed event on one side, as reported: block zero stays #0, absent values Unavailable. */
+/**
+ * The latest indexed event on one side, as reported: block zero stays #0, absent values
+ * Unavailable. A side still in its registration state has no request or relay to show: it says
+ * so, with the registration's block and time when indexed (backend #72), never "Unavailable".
+ */
 function LatestEvent({
-  label,
+  end,
+  chainLabel,
   side,
-  alignRight,
 }: {
-  label: string;
+  end: "source" | "destination";
+  chainLabel: string;
   side: DirectionalBridgeStatus["source"];
-  alignRight?: boolean;
 }) {
-  return (
-    <div className={`text-muted-foreground min-w-0 space-y-0.5 ${alignRight ? "text-right" : ""}`}>
-      <h3 className="text-foreground/80 text-[11px] font-semibold">{label}</h3>
+  const source = end === "source";
+  const blockTime = (
+    <div title={side.updatedAt}>
+      {side.initial ? "Registration time" : "Block time"}{" "}
+      {side.updatedAt ? relativeTime(side.updatedAt) : "Unavailable"}
+    </div>
+  );
+  let body = (
+    <>
       <div>
         Block {side.blockNumber === undefined ? "Unavailable" : formatBlockNumber(side.blockNumber)}
       </div>
-      <div title={side.updatedAt}>
-        Block time {side.updatedAt ? relativeTime(side.updatedAt) : "Unavailable"}
-      </div>
+      {blockTime}
       {side.synthetic && (
         <p>
-          {alignRight
-            ? "Synthetic destination observation (no arrival observed)"
-            : "Synthetic source observation (no source request observed)"}
+          {source
+            ? "Synthetic source observation (no source request observed)"
+            : "Synthetic destination observation (no arrival observed)"}
         </p>
       )}
+    </>
+  );
+  if (side.initial) {
+    body = (
+      <>
+        <p>{source ? "Registered, no request yet" : "Registered, no relay yet"}</p>
+        {side.initialEvidence === "registration_event" && (
+          <>
+            <div>
+              Registered at block{" "}
+              {side.blockNumber === undefined ? "Unavailable" : formatBlockNumber(side.blockNumber)}
+            </div>
+            {blockTime}
+          </>
+        )}
+        {side.initialEvidence === "contract_state" && (
+          <p>Registration confirmed by contract state (block not indexed)</p>
+        )}
+      </>
+    );
+  }
+  const heading = side.initial
+    ? `${source ? "Source" : "Destination"} · ${chainLabel}`
+    : `${source ? "Latest source request" : "Latest destination relay"} · ${chainLabel}`;
+  return (
+    <div className={`text-muted-foreground min-w-0 space-y-0.5 ${source ? "" : "text-right"}`}>
+      <h3 className="text-foreground/80 text-[11px] font-semibold">{heading}</h3>
+      {body}
     </div>
   );
 }
