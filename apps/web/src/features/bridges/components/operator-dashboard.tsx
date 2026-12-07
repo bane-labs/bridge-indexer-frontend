@@ -20,7 +20,7 @@ import {
 import {
   type BridgeInstanceRow,
   getProblematicRows,
-  sortBySeverity,
+  sortDashboardRows,
   toBridgeInstanceRows,
 } from "../lib/bridge-instance";
 import { buildDirectionSlug } from "../lib/bridge-slugs";
@@ -471,7 +471,7 @@ export function OperatorDashboard({ statuses, summary, chainLiveness }: Operator
       rows = rows.filter((r) => r.bridgeFamily === typeFilter);
     }
 
-    return sortBySeverity(rows);
+    return sortDashboardRows(rows);
   }, [allRows, search, statusFilter, directionFilter, typeFilter]);
 
   return (

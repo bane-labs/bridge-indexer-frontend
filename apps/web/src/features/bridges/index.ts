@@ -77,7 +77,12 @@ export {
 
 // Lib — bridge instance (flat rows for the operator dashboard)
 export type { BridgeInstanceRow } from "./lib/bridge-instance";
-export { getProblematicRows, sortBySeverity, toBridgeInstanceRows } from "./lib/bridge-instance";
+export {
+  getProblematicRows,
+  sortBySeverity,
+  sortDashboardRows,
+  toBridgeInstanceRows,
+} from "./lib/bridge-instance";
 
 // Components — operator dashboard (primary view)
 export { OperatorDashboard } from "./components/operator-dashboard";
