@@ -114,9 +114,55 @@ export function sortBySeverity(rows: BridgeInstanceRow[]): BridgeInstanceRow[] {
   });
 }
 
+/** Whether a row needs attention: the backend reports a root mismatch or a delay. */
+function isProblem(row: BridgeInstanceRow): boolean {
+  return row.operationStatus === "root_mismatch" || row.operationStatus === "delayed";
+}
+
 /** Get only rows that need attention (operation not synced). */
 export function getProblematicRows(rows: BridgeInstanceRow[]): BridgeInstanceRow[] {
-  return sortBySeverity(
-    rows.filter((r) => r.operationStatus === "root_mismatch" || r.operationStatus === "delayed")
+  return sortBySeverity(rows.filter(isProblem));
+}
+
+const FAMILY_ORDER: Record<BridgeFamily, number> = { native: 0, token: 1, message: 2 };
+
+/**
+ * Native, then tokens by symbol, then message; Neo N3 → Neo X before Neo X → Neo N3.
+ * `labels` names each bridge once (by slug), so both directions of a pair sort together even
+ * when their labels differ, as the hex fallback for a missing symbol does.
+ */
+function compareBridgeOrder(
+  a: BridgeInstanceRow,
+  b: BridgeInstanceRow,
+  labels: Map<string, string>
+): number {
+  return (
+    FAMILY_ORDER[a.bridgeFamily] - FAMILY_ORDER[b.bridgeFamily] ||
+    labels.get(a.slug)!.localeCompare(labels.get(b.slug)!, "en", { sensitivity: "base" }) ||
+    // Same symbol on different pairs: the exact pair (in the slug) keeps the order stable.
+    a.slug.localeCompare(b.slug) ||
+    Number(a.sourceChain !== "neo_n3") - Number(b.sourceChain !== "neo_n3")
   );
+}
+
+/**
+ * Dashboard order: rows that need attention first, in the order Needs attention lists them
+ * (sortBySeverity), then every other row in bridge order.
+ */
+export function sortDashboardRows(rows: BridgeInstanceRow[]): BridgeInstanceRow[] {
+  // Each bridge sorts under its Neo N3 → Neo X label, or its only direction's label.
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    if (!labels.has(row.slug) || row.sourceChain === "neo_n3") labels.set(row.slug, row.assetLabel);
+  }
+  return [...rows].sort((a, b) => {
+    const problemA = isProblem(a);
+    const problemB = isProblem(b);
+    if (problemA !== problemB) return problemA ? -1 : 1;
+    if (problemA) {
+      const worst = a.severity - b.severity || Math.abs(b.lag ?? 0) - Math.abs(a.lag ?? 0);
+      if (worst !== 0) return worst;
+    }
+    return compareBridgeOrder(a, b, labels);
+  });
 }

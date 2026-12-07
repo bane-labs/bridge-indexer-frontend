@@ -20,7 +20,7 @@ import {
 import {
   type BridgeInstanceRow,
   getProblematicRows,
-  sortBySeverity,
+  sortDashboardRows,
   toBridgeInstanceRows,
 } from "../lib/bridge-instance";
 import { buildDirectionSlug } from "../lib/bridge-slugs";
@@ -217,7 +217,7 @@ function DashboardFilters({
       <div className="flex flex-wrap items-center gap-3">
         <Input
           type="search"
-          placeholder="Search asset, bridge name…"
+          placeholder="Search bridge, type or direction…"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           className="w-full sm:max-w-56"
@@ -321,7 +321,7 @@ function BridgeStatusTable({ rows }: { rows: BridgeInstanceRow[] }) {
           <TableRow>
             <TableHead className="w-10">Status</TableHead>
             <TableHead>Direction</TableHead>
-            <TableHead>Asset</TableHead>
+            <TableHead>Bridge</TableHead>
             <TableHead>Type</TableHead>
             <TableHead className="text-right">Src Nonce</TableHead>
             <TableHead className="text-right">Dst Nonce</TableHead>
@@ -471,7 +471,7 @@ export function OperatorDashboard({ statuses, summary, chainLiveness }: Operator
       rows = rows.filter((r) => r.bridgeFamily === typeFilter);
     }
 
-    return sortBySeverity(rows);
+    return sortDashboardRows(rows);
   }, [allRows, search, statusFilter, directionFilter, typeFilter]);
 
   return (
