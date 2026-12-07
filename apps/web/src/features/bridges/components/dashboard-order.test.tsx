@@ -127,3 +127,13 @@ test("a bridge reported with a root mismatch moves to the top", async () => {
     "Neo X → Neo N3 Message",
   ]);
 });
+
+test("the column names the bridge, which may carry an asset or messages", async () => {
+  await renderedOrder(unsorted);
+  const headers = within(screen.getByRole("table"))
+    .getAllByRole("columnheader")
+    .map((header) => header.textContent);
+  expect(headers).toContain("Bridge");
+  expect(headers).not.toContain("Asset");
+  expect(screen.getByPlaceholderText("Search bridge, type or direction…")).toBeInTheDocument();
+});
