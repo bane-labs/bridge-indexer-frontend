@@ -300,6 +300,31 @@ function TypeBadge({ type }: { type: string }) {
   );
 }
 
+/**
+ * The latest request or relay. A direction with only a registration says so instead: with its
+ * time when the registration is indexed, otherwise "No operations yet", never "Unknown".
+ */
+function LastActivityCell({ row }: { row: BridgeInstanceRow }) {
+  let text = relativeTime(row.lastUpdatedAt);
+  let title = row.lastUpdatedAt;
+  if (!row.lastUpdatedAt && row.registration) {
+    const at = row.registration.at;
+    // relativeTime says "Just now" for a time ahead of this clock, "Unknown" if unparseable.
+    const ago = at ? relativeTime(at) : "Unknown";
+    if (!at) text = "No operations yet";
+    else if (ago === "Unknown") text = "Registered";
+    else text = `Registered ${ago === "Just now" ? "just now" : ago}`;
+    title =
+      row.registration.at ??
+      "Registered; no request or relay yet. The registration's time is not indexed.";
+  }
+  return (
+    <TableCell className="text-muted-foreground text-right text-xs whitespace-nowrap" title={title}>
+      {text}
+    </TableCell>
+  );
+}
+
 // ─── Main bridge status table ─────────────────────────────
 function BridgeStatusTable({ rows }: { rows: BridgeInstanceRow[] }) {
   const router = useRouter();
@@ -326,7 +351,7 @@ function BridgeStatusTable({ rows }: { rows: BridgeInstanceRow[] }) {
             <TableHead className="text-right">Src Nonce</TableHead>
             <TableHead className="text-right">Dst Nonce</TableHead>
             <TableHead className="text-right">Lag</TableHead>
-            <TableHead className="text-right">Updated</TableHead>
+            <TableHead className="text-right">Last activity</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -367,12 +392,7 @@ function BridgeStatusTable({ rows }: { rows: BridgeInstanceRow[] }) {
                 <TableCell className="text-right">
                   <LagCell lag={row.lag} status={row.operationStatus} />
                 </TableCell>
-                <TableCell
-                  className="text-muted-foreground text-right text-xs whitespace-nowrap"
-                  title={row.lastUpdatedAt}
-                >
-                  {relativeTime(row.lastUpdatedAt)}
-                </TableCell>
+                <LastActivityCell row={row} />
               </TableRow>
             );
           })}

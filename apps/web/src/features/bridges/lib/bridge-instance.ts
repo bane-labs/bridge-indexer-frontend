@@ -37,6 +37,8 @@ export interface BridgeInstanceRow {
   /** Data freshness of the indexer backing this instance. */
   indexerStatus: IndexerStatus;
   lastUpdatedAt?: string;
+  /** Only a registration so far; see DirectionalBridgeStatus.registration. */
+  registration?: { at?: string };
   /** Slug for linking to the detail page */
   slug: string;
   /** Root comparison result */
@@ -98,6 +100,7 @@ export function toBridgeInstanceRows(statuses: DirectionalBridgeStatus[]): Bridg
       operationStatus: d.operationStatus,
       indexerStatus: d.indexerStatus,
       lastUpdatedAt: d.lastUpdatedAt,
+      registration: d.registration,
       slug,
       rootMatch,
       comparisonSummary: comparison,
