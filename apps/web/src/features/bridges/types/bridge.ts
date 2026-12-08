@@ -24,6 +24,9 @@ export type OperationStatus = "synced" | "pending" | "delayed" | "root_mismatch"
 /** State snapshot for one side (source or destination) of a bridge. */
 export interface BridgeSideState {
   synthetic?: boolean;
+  /** Registration state: no request or relay on this side yet (see initialEvidence). */
+  initial?: boolean;
+  initialEvidence?: string;
   nonce?: number;
   root?: string;
   blockNumber?: number;
@@ -44,7 +47,13 @@ export interface DirectionalBridgeStatus {
   operationStatus: OperationStatus;
   /** Data freshness — can we trust the data we are showing? */
   indexerStatus: IndexerStatus;
+  /** Latest request or relay; a registration is not activity. */
   lastUpdatedAt?: string;
+  /**
+   * No request or relay yet, only a registration: its latest indexed time, when known.
+   * Absent when the direction has activity or carries no registration state.
+   */
+  registration?: { at?: string };
   /** Server-provided sync reason from /sync/instances. */
   syncReason?: string;
   /** Nonce lag (source - destination). */

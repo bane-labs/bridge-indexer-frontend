@@ -88,6 +88,8 @@ export type BackendDirectionalSyncReason =
   | "MISSING_STATE"
   | "INVARIANT_VIOLATION";
 
+export type BackendInitialEvidence = "registration_event" | "contract_state";
+
 export interface BackendDirectionalInstanceSync {
   id: string;
   bridge_type: BackendBridgeType;
@@ -106,6 +108,19 @@ export interface BackendDirectionalInstanceSync {
   dst_block_number?: number;
   /** Source state without an observed source request; its block and time are then absent. */
   src_synthetic?: boolean;
+  /**
+   * The side's state is the one its token registration set (nonce 0, zero root): no request
+   * (source) or relay (destination) has happened yet. Backend #72; the first transfer clears it.
+   */
+  src_initial?: boolean;
+  dst_initial?: boolean;
+  /**
+   * How an initial side is known. registration_event: its TokenRegister was indexed, and the
+   * block and time are the registration's. contract_state: only the contracts' state shows it;
+   * the registration's block and time are unknown.
+   */
+  src_initial_evidence?: BackendInitialEvidence;
+  dst_initial_evidence?: BackendInitialEvidence;
   dst_synthetic?: boolean;
   src_observed_at?: string;
   dst_observed_at?: string;
